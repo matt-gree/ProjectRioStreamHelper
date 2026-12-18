@@ -215,6 +215,11 @@ def _selftest() -> int:
         # submodule's src layout when run from source.
         ('pyrio/_data', 'server/rio/pyrio/src/pyrio/_data'),
         ('pyrio/geometry/_data', 'server/rio/pyrio/src/pyrio/geometry/_data'),
+        # The hit renderer. PRSH.spec bundles both halves only if the submodule
+        # is checked out, and drops them without a word otherwise — which would
+        # build an app that passes everything above and 404s the hit overlay.
+        ('rio-visualizer/web/renderer.js',),
+        ('rio-visualizer/rio_visualizer/data/stadiums',),
     ]
     for candidates in required:
         if not any((root / rel).exists() for rel in candidates):
@@ -234,6 +239,18 @@ def _selftest() -> int:
         hazards(pyrio.Stadium.BOWSER_CASTLE)
     except Exception as exc:
         failures.append(f"pyrio data -> {exc.__class__.__name__}: {exc}")
+
+    # The visualizer's Python half, the way /api/v1/visualizer/stadium reads it:
+    # importable against the bundled pyrio, and able to load a park.
+    try:
+        from server.paths import ensure_rio_visualizer_on_path
+        ensure_rio_visualizer_on_path()
+        from rio_visualizer.api import load_stadium
+
+        if load_stadium('Mario Stadium') is None:
+            failures.append("rio_visualizer -> load_stadium('Mario Stadium') returned None")
+    except Exception as exc:
+        failures.append(f"rio_visualizer -> {exc.__class__.__name__}: {exc}")
 
     for failure in failures:
         print(f"selftest FAIL  {failure}")
