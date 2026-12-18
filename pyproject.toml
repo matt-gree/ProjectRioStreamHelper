@@ -50,6 +50,8 @@ pytest-cov = ">=5.0"
 # Auto mode: `async def test_*` runs without per-test decorators — almost every
 # state path in this app is async.
 asyncio_mode = "auto"
+# pyrio's own suite runs in pyrio's CI, against an installed pyrio; collected
+# here it would need `pip install -e server/rio/pyrio` first.
 testpaths = ["tests"]
 # Put the repo root on sys.path so tests can `import server` when run from root.
 pythonpath = ["."]
