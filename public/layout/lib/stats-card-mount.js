@@ -129,6 +129,8 @@ export function mountStatsCard({ host, sb, team, settingsType = 'statsbar',
   // its first paint (or on a theme swap, which rebuilds every slot), only when
   // the producer changes something while it is on air.
   let lineLaidOut = false;
+  // The card as it will finally sit, in canvas pixels — see `contentBox`.
+  let drawn = null;
 
   let gsap = null;
   // What each band node was last sent to, per property (see setBands). Keyed
@@ -429,6 +431,14 @@ export function mountStatsCard({ host, sb, team, settingsType = 'statsbar',
   function setBands(showHead, showLine, showRoster) {
     const bg = engine.slots['card-bg'];
     const edges = cardEdges(bg, showHead, showLine, showRoster);
+    // Where the card ENDS UP, not where the tween has it now — a container
+    // anchors this box, and anchoring a frame mid-tween would chase it.
+    drawn = bg ? {
+      x: parseFloat(bg.getAttribute('x')) || 0,
+      y: edges?.y ?? (parseFloat(bg.getAttribute('y')) || 0),
+      width: parseFloat(bg.getAttribute('width')) || 0,
+      height: edges ? edges.height : (parseFloat(bg.getAttribute('height')) || 0),
+    } : null;
     const roster = engine.slots['roster-group'];
     const bands = [
       [engine.slots['head-group'], showHead],
@@ -649,5 +659,16 @@ export function mountStatsCard({ host, sb, team, settingsType = 'statsbar',
     host.innerHTML = '';
   }
 
-  return { update, dispose };
+  /*
+   * WHAT THIS MEMBER ACTUALLY DRAWS, for a container to anchor — the card, not
+   * the canvas. The canvas is sized for the card with every band open, so with
+   * the roster band off the Stat Bar draws 452×118 at the top of a 452×174
+   * box; anchored by the canvas it could never be centred, and in a container
+   * its own size it could not be moved at all (container-layers.js).
+   */
+  function contentBox() {
+    return drawn && drawn.width > 0 && drawn.height > 0 ? { ...drawn } : null;
+  }
+
+  return { update, dispose, contentBox };
 }

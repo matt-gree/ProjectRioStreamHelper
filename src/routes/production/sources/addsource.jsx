@@ -3,6 +3,8 @@ import { Plus, Search, Copy, Check, Minus, X, Eye } from 'lucide-react';
 import { useMirrorScene, useObsStore } from '../../../context/obs';
 import { useStateStore } from '../../../context/store';
 import { urlsMatch } from '../../../lib/obs-binding';
+import { lookOfUrl } from '../../../../public/layout/lib/looks.js';
+import { NAMED_BY_LOOK } from './placements';
 import { CopyButton } from '../../../components/ui/copy-button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../../components/ui/dialog';
 import { Stack, Group, Text } from '../../../components/ui/primitives';
@@ -326,6 +328,11 @@ const CatalogRow = memo(function CatalogRow({
                 {/* The OTHER boards this row is going in on — picks made on a
                     tab that is out of sight, stated where the list can see
                     them. */}
+                {/* What a container reads — its own board, set on its scope,
+                    not the tab's. */}
+                {lead.meta && (
+                    <Text size="xs" span dimmed className="shrink-0">{lead.meta}</Text>
+                )}
                 {boardsNote && (
                     <Text size="xs" span className="shrink-0 tabular-nums text-primary">
                         also {boardsNote}
@@ -530,15 +537,20 @@ export const AddSourceDialog = memo(function AddSourceDialog({ scene, open: open
      *
      * Absolute URL, like every other catalog row: Add hands it straight to OBS.
      */
-    const containerRows = useMemo(() => defs.map(d => ({
+    // A per-side container offers one source per side, which the list folds
+    // into one paired row the way it does a Roster's (`pairRows`).
+    const containerRows = useMemo(() => defs.flatMap(d => (d.perSide ? [1, 2] : [null]).map(team => ({
         group: 'shared',
         name: d.name,
+        // Only where there is more than one board to tell apart.
+        meta: multiBoard ? boardLabel(d.scoreboard) : null,
         type: 'container',
-        url: `${window.location.origin}${containerUrl(d.id)}`,
+        url: `${window.location.origin}${containerUrl(d.id, team)}`,
         width: d.width,
         height: d.height,
         container: d.id,
-    })), [defs]);
+        ...(team ? { team } : {}),
+    }))), [defs, boardLabel, multiBoard]);
 
     const createContainer = useCallback((name, members) => {
         const id = create(name, members);
@@ -577,7 +589,7 @@ export const AddSourceDialog = memo(function AddSourceDialog({ scene, open: open
      * and "break" find their whole shelf — the producer's own vocabulary for
      * these is the group heading at least as often as the layout's name.
      */
-    const { boardGroups, wideGroups } = useMemo(() => {
+    const { boardGroups, wideGroups, containerGroups } = useMemo(() => {
         const q = query.toLowerCase().trim();
         // A pair matches if EITHER side's label does, so "side 2" still finds
         // every pair and the chip for that side is right there on it.
@@ -609,23 +621,29 @@ export const AddSourceDialog = memo(function AddSourceDialog({ scene, open: open
         // Containers come from the definitions; the catalog's own shared rows
         // are the same list one round-trip behind, so they are dropped rather
         // than shown twice.
-        const rows = [...layouts.filter(l => l.group !== 'shared'), ...containerRows];
-        const offered = rows.filter(l => offeredOn(l, activeBoard, rotating));
+        const offered = layouts.filter(l => l.group !== 'shared' && offeredOn(l, activeBoard, rotating));
+        /*
+         * CONTAINERS ARE THEIR OWN SECTION, under every tab and last. A
+         * container is neither the tab's (it reads the board its own scope
+         * names, which each row states) nor show-wide (most read a board) —
+         * filed under either, the list told the producer something false about
+         * one they had built themselves.
+         */
+        const containerGroups = shelve(containerRows, true);
         // One list on a single-board rig — there is no board to split around.
-        if (!multiBoard) return { boardGroups: shelve(offered, true), wideGroups: [] };
-        // The tab's list, then the Show-wide shelf beneath it. A container reads
-        // no board, so its (possibly empty) shelf is a Show-wide one.
+        if (!multiBoard) return { boardGroups: shelve(offered), wideGroups: [], containerGroups };
         return {
             boardGroups: shelve(offered.filter(picksBoard)),
-            wideGroups: shelve(offered.filter(l => !picksBoard(l)), true),
+            wideGroups: shelve(offered.filter(l => !picksBoard(l))),
+            containerGroups,
         };
     }, [layouts, containerRows, query, sideMode, multiBoard, activeBoard, rotating]);
 
     // The visible rows in list order — what the arrow keys walk. A pair is ONE
     // stop; its chips are how one side alone is reached.
     const flatRows = useMemo(
-        () => [...boardGroups, ...wideGroups].flatMap(([, rows]) => rows),
-        [boardGroups, wideGroups],
+        () => [...boardGroups, ...wideGroups, ...containerGroups].flatMap(([, rows]) => rows),
+        [boardGroups, wideGroups, containerGroups],
     );
 
     const pickedByUrl = useMemo(() => {
@@ -654,7 +672,10 @@ export const AddSourceDialog = memo(function AddSourceDialog({ scene, open: open
             const set = new Set();
             for (const b of (picksBoard(l) ? boards : [null])) {
                 const url = overlayUrl(l, b);
-                if (sceneItems.some(it => urlsMatch(url, it.url))) set.add(b);
+                // An Info Text row is a LOOK (its name is the source's name), so
+                // "Competition Title" is in the scene only if a source wears it.
+                const sameLook = (it) => !NAMED_BY_LOOK.has(l.type) || (lookOfUrl(url) ?? null) === (lookOfUrl(it.url) ?? null);
+                if (sceneItems.some(it => urlsMatch(url, it.url) && sameLook(it))) set.add(b);
             }
             if (set.size) m.set(l.url, set);
         }
@@ -1049,6 +1070,11 @@ export const AddSourceDialog = memo(function AddSourceDialog({ scene, open: open
                                         </div>
                                     )}
                                     {renderShelves(wideGroups)}
+                                    {containerGroups.length > 0 && (
+                                        <div className="flex flex-col gap-2 border-t border-border pt-2">
+                                            {renderShelves(containerGroups)}
+                                        </div>
+                                    )}
                                 </div>
                                 )}
                             </div>

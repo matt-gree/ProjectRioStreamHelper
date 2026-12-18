@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronsUpDown, UserPlus, Check } from "lucide-react";
+import { ChevronsUpDown, UserPlus, Check, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -24,6 +24,9 @@ import { useParticipantsStore } from "../context/participants";
  *                latter mis-marks when the shown value is a display tag, or when
  *                two people collide on a name.
  *   onResolve    (row) => void     — a registry row was chosen/created
+ *   onClear      () => void        — optional; adds a "Clear" row at the top
+ *                                    (shown only while something is selected) so
+ *                                    a pick can be taken back to unset.
  *   onRawValue   (text) => void    — optional; "Use 'X'" without saving.
  *                                    Omit to force registry-only selection.
  *   buildCreate  (query) => partial for POST /participants. Default seeds
@@ -39,6 +42,7 @@ export default function ParticipantPicker({
     value = "",
     selectedId = null,
     onResolve,
+    onClear,
     onRawValue,
     buildCreate = defaultBuildCreate,
     placeholder = "Pick or type a name…",
@@ -121,6 +125,12 @@ export default function ParticipantPicker({
         }
     };
 
+    const clear = () => {
+        setOpen(false);
+        setQuery("");
+        onClear?.();
+    };
+
     const useRaw = () => {
         setOpen(false);
         const text = q;
@@ -170,6 +180,14 @@ export default function ParticipantPicker({
                         placeholder={searchPlaceholder}
                     />
                     <CommandList>
+                        {onClear && (value || selectedId) && !q && (
+                            <CommandGroup>
+                                <CommandItem value="__clear__" onSelect={clear} data-clear-participant>
+                                    <X className="mr-1 size-4 opacity-70" />
+                                    <span className="text-muted-foreground">Clear — back to TBD</span>
+                                </CommandItem>
+                            </CommandGroup>
+                        )}
                         {matches.length === 0 && !q && (
                             <CommandEmpty>No saved people yet.</CommandEmpty>
                         )}

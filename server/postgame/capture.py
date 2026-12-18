@@ -426,8 +426,16 @@ class PostGame:
         if winner_side in (1, 2):
             winner_rio = ((payload.get("player") or {}).get(str(winner_side)) or {}).get("rioName", "")
         if winner_rio:
+            players = payload.get("player") or {}
+            loser_side = 2 if winner_side == 1 else 1
+            try:
+                score = (int((players.get(str(winner_side)) or {}).get("score")),
+                         int((players.get(str(loser_side)) or {}).get("score")))
+            except (TypeError, ValueError):
+                score = None
             await Match.award_game(m, winner_rio,
-                                   game_id=payload.get("gameId") or None)
+                                   game_id=payload.get("gameId") or None,
+                                   score=score)
         elif winner_side in (1, 2):
             logger.warning("[PostGame] sb{}: winner side {} has no rioName — series not advanced",
                            sb, winner_side)

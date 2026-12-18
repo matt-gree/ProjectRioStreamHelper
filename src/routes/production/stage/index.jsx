@@ -32,6 +32,7 @@ import CommentaryStage from './commentary';
 import LowerThirdStage from './lowerthird';
 import ScorecardStage from './scorecard';
 import EventHeaderStage from './eventheader';
+import InfoTextStage from './infotext';
 import BracketStage from './bracket';
 import ControllerStage from './controller';
 import ContainerStage from './container';
@@ -59,6 +60,7 @@ export const STAGE_BODIES = {
     lowerthird: LowerThirdStage,
     scorecard: ScorecardStage,
     eventheader: EventHeaderStage,
+    infotext: InfoTextStage,
     bracket: BracketStage,
     controller: ControllerStage,
     playername: PlayerNameStage,

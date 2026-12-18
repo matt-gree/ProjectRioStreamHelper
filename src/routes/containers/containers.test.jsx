@@ -35,7 +35,9 @@ beforeEach(() => {
     vi.stubGlobal('localStorage', fakeLocalStorage);
     seed({ [C]: { name: 'Card', width: 380, height: 294, members: ['statscard'] } });
     useStateStore.setState({ production: {} });
-    useObsStore.setState({ status: 'disconnected', sceneItems: {}, scenes: [] });
+    useObsStore.setState({
+        status: 'disconnected', sceneItems: {}, scenes: [], studioMode: false, programScene: null, previewScene: null,
+    });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -126,16 +128,28 @@ describe('the list', () => {
         expect(within(row('Card')).getByText('Not in OBS')).toBeInTheDocument();
     });
 
-    it('adds a source to a scene, hidden', async () => {
+    it('adds itself to the scene being built, hidden, in one press', async () => {
         const addBrowserSource = vi.fn(async ({ inputName, sceneName }) => ({ inputName, sceneName }));
-        useObsStore.setState({ status: 'connected', sceneItems: {}, scenes: ['Game', 'Break'], addBrowserSource });
+        useObsStore.setState({
+            status: 'connected', sceneItems: {}, scenes: ['Game', 'Break'], programScene: 'Break', addBrowserSource,
+        });
         ui(<ContainersTab />);
-        fireEvent.change(screen.getByLabelText('Add to scene'), { target: { value: 'Break' } });
+        expect(screen.queryByLabelText('Add to scene')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Add to Break/ }));
         await waitFor(() => expect(addBrowserSource).toHaveBeenCalled());
         expect(addBrowserSource.mock.calls[0][0]).toMatchObject({
             inputName: 'Card', sceneName: 'Break', width: 380, height: 294, enabled: false,
         });
         expect(addBrowserSource.mock.calls[0][0].url).toMatch(/container\.html\?container=card/);
+    });
+
+    it('builds in the preview scene under studio mode, and stands down once there', () => {
+        useObsStore.setState({
+            status: 'connected', scenes: ['Game', 'Break'], programScene: 'Game', previewScene: 'Break', studioMode: true,
+            sceneItems: { Break: [{ sourceName: 'Card', url: 'http://localhost:5260/layout/shared/container.html?container=card' }] },
+        });
+        ui(<ContainersTab />);
+        expect(screen.queryByRole('button', { name: /Add to/ })).not.toBeInTheDocument();
     });
 });
 
@@ -194,26 +208,163 @@ describe('the open container', () => {
  * match delete, which has always confirmed. Never one click.
  */
 /*
- * A member wears a LOOK in a container the way a source does on its URL — here
- * it is on the definition, because a member has no URL of its own. Offered only
- * once the element has a look to choose.
+ * The selected member's LOOK and SETTINGS, edited here with the same pieces as
+ * its own console panel. A member wears its look on the definition, because it
+ * has no URL of its own; every setting in the section edits the worn look.
  */
 describe('member looks', () => {
-    it('picks the selected member\'s look, and offers none until one exists', () => {
+    const statscard = () => useSettingsStore.getState().overlays?.statscard ?? {};
+
+    it('makes a look for the member and wears it in this container', () => {
         ui(<ContainersTab />);
-        expect(screen.queryByRole('combobox', { name: 'Stat Card look' })).not.toBeInTheDocument();
-        cleanup();
-        useSettingsStore.setState({ overlays: { statscard: { looks: { kb: { name: 'Break', values: {} } } } } });
+        expect(screen.getByRole('combobox', { name: 'Look' })).toHaveValue('');
+        fireEvent.click(screen.getByRole('button', { name: /New look/ }));
+        const [[id, look]] = Object.entries(statscard().looks);
+        expect(look.name).toBe('Look 1');
+        expect(defs()[C].looks).toEqual({ statscard: id });
+        // Worn here and nowhere else: this slot is not "another" wearer.
+        expect(screen.queryByText(/Also on/)).not.toBeInTheDocument();
+    });
+
+    it('edits the worn look, leaving Main alone, and hands a setting back', () => {
+        useSettingsStore.setState({
+            overlays: { statscard: { showRoster: false, looks: { kb: { name: 'Break', values: {} } } } },
+        });
         ui(<ContainersTab />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Stat Card look' }), { target: { value: 'kb' } });
+        fireEvent.change(screen.getByRole('combobox', { name: 'Look' }), { target: { value: 'kb' } });
         expect(defs()[C].looks).toEqual({ statscard: 'kb' });
+        fireEvent.click(screen.getByRole('button', { name: 'Roster' }));
+        expect(statscard().looks.kb.values.showRoster).toBe(true);
+        expect(statscard().showRoster).toBe(false);
+        fireEvent.click(screen.getByRole('button', { name: 'Use Main for Roster' }));
+        expect(statscard().looks.kb.values.showRoster ?? null).toBeNull();
+    });
+
+    it('edits Main when the member wears no look', () => {
+        ui(<ContainersTab />);
+        fireEvent.click(screen.getByRole('button', { name: 'Roster' }));
+        expect(statscard().showRoster).toBe(true);
+    });
+});
+
+describe('size', () => {
+    it('picks a recommended size, and names what a smaller custom size clips', () => {
+        ui(<ContainersTab />);
+        fireEvent.click(screen.getByRole('button', { name: 'Container size' }));
+        fireEvent.click(screen.getByRole('option', { name: /Full screen/ }));
+        expect(defs()[C]).toMatchObject({ width: 1920, height: 1080 });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Container size' }));
+        fireEvent.change(screen.getByLabelText('Width'), { target: { value: '300' } });
+        fireEvent.blur(screen.getByLabelText('Width'));
+        expect(screen.getByText('Clips Stat Card')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+        expect(defs()[C]).toMatchObject({ width: 300, height: 1080 });
+    });
+});
+
+/*
+ * PER SIDE: one definition, two sources. "Both" on the scope's side picker
+ * makes it so; each side then has its own source, URL and feed.
+ */
+describe('per side', () => {
+    const scoped = () => seed({ [C]: {
+        name: 'Card', width: 380, height: 294, members: ['statscard'],
+        scope: { scoreboard: 1, team: 1 },
+    } });
+
+    it('turns a container per side, mirroring side 2 by default', () => {
+        scoped();
+        ui(<ContainersTab />);
+        fireEvent.click(screen.getByRole('radio', { name: 'Both' }));
+        expect(defs()[C].perSide).toBe(true);
+        // Both sides carry the same, so the list row says it once.
+        expect(within(row('Card')).getAllByText('empty')).toHaveLength(1);
+        expect(within(row('Card')).queryByTitle('Side 1')).not.toBeInTheDocument();
+        expect(screen.getByRole('checkbox', { name: 'Mirror side 2' })).toBeChecked();
+        // The panel edits either side.
+        fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit side' }))
+            .getByRole('radio', { name: 'Side 2' }));
+        expect(document.querySelector('iframe').getAttribute('src')).toMatch(/&team=2/);
+    });
+
+    const paired = (extra = {}) => seed({ [C]: {
+        name: 'Card', width: 380, height: 294, members: ['statscard'], perSide: true, ...extra,
+    } });
+    const side2 = () => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Edit side' }))
+        .getByRole('radio', { name: 'Side 2' }));
+
+    it('moves both sides together while side 2 mirrors', () => {
+        paired({ offsets: { statscard: { anchor: 'left', x: 10, y: 0 } } });
+        ui(<ContainersTab />);
+        side2();
+        const where = screen.getByRole('combobox', { name: /Where Stat Card sits/ });
+        expect(where).toHaveValue('right');
+        fireEvent.change(where, { target: { value: 'bottom-right' } });
+        expect(defs()[C].offsets.statscard).toEqual({ anchor: 'bottom-left', x: 10, y: 0 });
+    });
+
+    it('places side 2 on its own once it stops mirroring, starting where it was', () => {
+        paired({ offsets: { statscard: { anchor: 'left', x: 10, y: 0 } } });
+        ui(<ContainersTab />);
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Mirror side 2' }));
+        expect(defs()[C].side2.offsets.statscard).toEqual({ anchor: 'right', x: -10, y: 0 });
+        side2();
+        fireEvent.change(screen.getByRole('combobox', { name: /Where Stat Card sits/ }), { target: { value: 'top' } });
+        expect(defs()[C].side2.offsets.statscard).toMatchObject({ anchor: 'top' });
+        expect(defs()[C].offsets.statscard).toEqual({ anchor: 'left', x: 10, y: 0 });
+    });
+
+    it('gives each side its own look', () => {
+        useSettingsStore.setState({ overlays: { statscard: { looks: { kb: { name: 'Break', values: {} } } } } });
+        paired({ looks: { statscard: 'kb' } });
+        ui(<ContainersTab />);
+        expect(screen.getByRole('combobox', { name: 'Look' })).toHaveValue('kb');
+        side2();
+        expect(screen.getByRole('combobox', { name: 'Look' })).toHaveValue('');
+        fireEvent.change(screen.getByRole('combobox', { name: 'Look' }), { target: { value: 'kb' } });
+        expect(defs()[C].side2.looks).toEqual({ statscard: 'kb' });
+        expect(defs()[C].looks).toEqual({ statscard: 'kb' });
+    });
+
+    it('starts side 2 in side 1\'s looks when the container goes per side', () => {
+        useSettingsStore.setState({ overlays: { statscard: { looks: { kb: { name: 'Break', values: {} } } } } });
+        seed({ [C]: {
+            name: 'Card', width: 380, height: 294, members: ['statscard'],
+            scope: { scoreboard: 1, team: 1 }, looks: { statscard: 'kb' },
+        } });
+        ui(<ContainersTab />);
+        fireEvent.click(screen.getByRole('radio', { name: 'Both' }));
+        expect(defs()[C].side2.looks).toEqual({ statscard: 'kb' });
+    });
+
+    it('adds the side the scene lacks, and says what each side carries', async () => {
+        seed({ [C]: {
+            name: 'Card', width: 380, height: 294, members: ['statscard'], perSide: true,
+        } });
+        useStateStore.setState({ production: { feed: { container: { [`${C}~2`]: { element: 'statscard' } } } } });
+        const addBrowserSource = vi.fn(async ({ inputName, sceneName }) => ({ inputName, sceneName }));
+        useObsStore.setState({
+            status: 'connected', scenes: ['Game'], programScene: 'Game', addBrowserSource,
+            sceneItems: { Game: [{ sourceName: 'Card 1', url: 'http://localhost:5260/layout/shared/container.html?container=card&team=1' }] },
+        });
+        ui(<ContainersTab />);
+        // The sides differ, so each gets a line, tagged by its short name.
+        expect(within(row('Card')).getByText('empty')).toBeInTheDocument();
+        expect(within(row('Card')).getByText(/^Stat Card/)).toBeInTheDocument();
+        expect(within(row('Card')).getByTitle('Side 2')).toHaveTextContent('2');
+        fireEvent.click(screen.getByRole('button', { name: /Add to Game/ }));
+        await waitFor(() => expect(addBrowserSource).toHaveBeenCalledTimes(1));
+        expect(addBrowserSource.mock.calls[0][0]).toMatchObject({ inputName: 'Card Side 2', sceneName: 'Game' });
+        expect(addBrowserSource.mock.calls[0][0].url).toMatch(/container=card&team=2/);
     });
 });
 
 describe('delete', () => {
-    it('confirms first, and the first click deletes nothing', () => {
+    it('is on the container\'s row, and confirms first', () => {
         ui(<ContainersTab />);
-        fireEvent.click(screen.getByRole('button', { name: /Delete container/ }));
+        const nav = screen.getByRole('navigation', { name: 'Containers' });
+        fireEvent.click(within(nav).getByRole('button', { name: 'Delete Card' }));
         expect(defs()[C]).toBeTruthy();
         expect(screen.getByText(/deletes its rules/)).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -235,7 +386,7 @@ describe('the source panel', () => {
         );
         // Nothing that defines the container is on its source's panel.
         expect(screen.queryByText('Roster')).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /Delete container/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
         expect(within(screen.getByText('Stat Card').closest('[data-member]'))
             .getByRole('button', { name: 'Show' })).toBeInTheDocument();
 

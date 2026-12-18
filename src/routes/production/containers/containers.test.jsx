@@ -66,7 +66,7 @@ describe('a member has to fit', () => {
     it('accepts the container size or smaller, never larger', () => {
         const el = { width: 452, height: 118 };
         expect(fitsContainer(el, 452, 118)).toBe(true);   // exact
-        expect(fitsContainer(el, 1920, 1080)).toBe(true); // smaller — centers
+        expect(fitsContainer(el, 1920, 1080)).toBe(true); // smaller — placed by its anchor
         expect(fitsContainer(el, 380, 118)).toBe(false);  // wider than the box
         expect(fitsContainer(el, 452, 100)).toBe(false);  // taller than the box
     });
@@ -422,5 +422,23 @@ describe('roster mutations', () => {
         act.remove('a');
 
         expect(useStateStore.getState()?.production?.feed?.reason?.a).toBeUndefined();
+    });
+});
+
+/*
+ * The size is the producer's: PRSH recommends sizes from the roster, and a
+ * size smaller than a member is allowed but names what it clips.
+ */
+describe('recommended sizes', () => {
+    it('offers fit, full width, full height and full screen, without duplicates', async () => {
+        const { recommendedSizes, clippedMembers } = await import('./containers');
+        const sizes = recommendedSizes(['statscard', 'statsbar']);
+        expect(sizes.map(s => [s.id, s.width, s.height])).toEqual([
+            ['fit', 452, 294], ['wide', 1920, 294], ['tall', 452, 1080], ['screen', 1920, 1080],
+        ]);
+        // A full-canvas member collapses all four into one.
+        expect(recommendedSizes(['postgamecallout']).map(s => s.id)).toEqual(['fit']);
+        expect(clippedMembers(['statscard', 'statsbar'], { width: 400, height: 294 }).map(e => e.id))
+            .toEqual(['statsbar']);
     });
 });

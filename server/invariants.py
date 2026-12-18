@@ -16,7 +16,7 @@ Adding one: write the failure you actually saw into the docstring. A check whose
 name and message do not say what went wrong on air is a check nobody will trust
 enough to act on at 2am mid-tournament.
 """
-from server.automations import MANUAL, RESTING, RULE, STATE
+from server.automations import instance_of, MANUAL, RESTING, RULE, STATE
 from server.settings import Settings
 from server.state import State
 from server.utils.deep_dict import deep_get
@@ -161,10 +161,12 @@ def a_container_feeds_only_its_own_members(_) -> list[str]:
     for cid, occupant in feeds.items():
         if not isinstance(occupant, dict) or not occupant.get("element"):
             continue
-        cdef = defs.get(cid)
-        if cdef is None:
+        # A per-side container's feeds are keyed by instance (`{id}~{T}`).
+        inst = instance_of(defs, cid)
+        if inst is None:
             out.append(f"container {cid!r} has a feed but no definition")
             continue
+        cdef = inst[1]
         members = cdef.get("members") or []
         if occupant["element"] not in members:
             out.append(

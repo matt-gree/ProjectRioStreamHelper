@@ -226,19 +226,20 @@ any of them.
   roster names an element, and every surface reports it — `canPush` is false,
   the stage says which container to add it to. The old implicit default is
   exactly what made membership look configured when nothing had been.
-- **A member must FIT** (`fitsContainer`): the container's size or smaller.
-  There is no scaling system — OBS does placement — so a larger member is
-  unrepresentable rather than handled, and a smaller one **centers, never
-  scales**. Centering is safe for the reason scaling was not: no aspect math,
-  no resampling, no blur.
-- **A container's size is its largest member's** (`sizeForMembers`, each axis
-  on its own), never a separate choice — with no scaling, the size's only job
-  is to hold what is on it. The creation form asks for a name and members and
-  shows the size they come to. Adding a bigger member GROWS the definition and
-  resizes its OBS sources at their current scale (`growContainerSources`, over
-  `reshapeBrowserSource`), behind a confirm that says anchored members will
-  move; a crop refuses, as for any reshape. Removing a member never shrinks it —
-  that would move what the others draw on air unasked.
+- **A member draws at native size, never scaled.** Smaller than its container
+  it sits where its anchor puts it; LARGER it is clipped (`memberBox`), the
+  anchor choosing which part shows. No aspect math, no resampling, no blur.
+- **A container's size is the producer's.** It starts at the largest member's
+  (`sizeForMembers`, each axis on its own) and a bigger member joining GROWS it
+  — resizing its OBS sources at their current scale (`resizeContainerSources`,
+  over `reshapeBrowserSource`; a crop refuses, as for any reshape) — but it is
+  a setting: the open container's header offers the sizes PRSH recommends for
+  the roster (`recommendedSizes`: fit · full width · full height · full screen)
+  and a width × height, naming any member a size would clip (`clippedMembers`).
+  It is a choice because a member's box is its whole canvas, so a look that
+  hides a band still filled a fit-to-members container and could not move.
+  Removing a member never shrinks it — that would move what the others draw on
+  air unasked.
 - **`CONTAINER_MEMBERS` is not the same question as `flavor`.** Every `fed`
   element, plus anything with a `container-members.js` entry — which is now
   every element that has a mount, the hit visualizer and
@@ -552,3 +553,17 @@ pins are written canonical, so a rail converges as it is used.
   `LookContext` → `useOverlaySettings` — the body's headline controls and the
   Style section alike, and the rail card for that placement. Never thread a
   look prop through a body; read the context.
+
+## Per-side containers — `feedId` beside `slot`
+
+- **A per-side container is one definition and a source per side** (`?team=`),
+  each reading its own feed `{id}~{T}` (public/layout/lib/container-sides.js).
+  A container row carries `feedId` (its source's instance) beside `container`
+  (the definition); its member slot rows carry the same `feedId` beside `slot`
+  and take the side as their VARIANT (`statsbar+card~t2@Game`), so both sides'
+  sources can sit in one scene without their member rows colliding.
+- **`slot` is for the definition, `slotOf(placement)` is for the feed.** Roster,
+  looks and positions are looked up by `slot`; a push, a hold, a reason and a
+  scoped member's side go through `slotOf`, which `useMemberScope` and
+  `useContainerPush` both accept and read the side out of. Never build a feed
+  key from `slot` on a surface that a per-side container can reach.

@@ -121,6 +121,8 @@ const statLine = (id, size) => ({
             update: (state) => card.update(state, OverlayBase.settings),
             dispose: () => card.dispose(),
             replay: () => {},
+            // What the card actually draws, which the container anchors.
+            contentBox: () => card.contentBox(),
         };
     },
     identity: (sel) => `${id}:${Number(sel.scoreboard) || 1}:${Number(sel.team) === 2 ? 2 : 1}`,
@@ -333,6 +335,8 @@ export const MEMBERS = {
                 team: Number(sel?.team) === 2 ? 2 : 1,
             });
         },
+        // The bound match's port is the fallback when the board has none.
+        watch: (key) => key.startsWith('match.'),
         identity: (sel) => `controller:${Number(sel.scoreboard) || 1}:${Number(sel.team) === 2 ? 2 : 1}`,
         sample: { file: 'scoreboard', content: { scoreboard: 1, team: 1 } },
     },
@@ -368,14 +372,33 @@ export const memberWatches = (key) => WATCHERS.some((w) => w(key));
  * game — the container renders transparent, which is the honest sample for an
  * empty container.
  */
-export function containerSample(id, occupant) {
+export function containerSample(id, occupant, team = null, board = null) {
     const spec = MEMBERS[occupant];
     if (!spec?.sample) return { file: 'scoreboard' };
+    /*
+     * The sample plays on the board (and side) the container's SCOPE reads, not
+     * on board 1. A member's style is per board (`overlays.scorecard.{N}.*`) and
+     * per side, so sampling on board 1 drew a board-2 container's scorecard in
+     * board 1's style — title, bars and all — the moment demo mode went on.
+     * `tokens` places the bundle's `{sb}`/`{team}` keys there too, so the game
+     * and the settings seeds land where the member is looking.
+     */
+    const base = spec.sample.content || {};
+    const sb = Number(board) || null;
+    const content = { ...base };
+    if (sb && 'scoreboard' in base) content.scoreboard = sb;
+    // One side of a per-side container samples as that side, for a member
+    // whose sample names one.
+    if (team && 'team' in base) content.team = team;
+    const tokens = {};
+    if (sb) tokens.sb = sb;
+    if (team && 'team' in base) tokens.team = team;
     return {
         file: spec.sample.file,
         state: {
-            [`production.feed.container.${id}`]: { element: occupant, ...spec.sample.content },
+            [`production.feed.container.${id}`]: { element: occupant, ...content },
         },
+        ...(Object.keys(tokens).length ? { tokens } : {}),
         // Only a member whose own bundle seeds settings has these (the
         // scorecard's phase and game-mode text). Omitted entirely otherwise so
         // OverlayBase sees "no seeds" rather than an empty map.

@@ -193,6 +193,12 @@ export default function TournamentInfo() {
     const date         = useStateStore(s => s?.tournamentInfo?.date ?? '');
     const entrants     = useStateStore(s => s?.tournamentInfo?.entrants ?? '');
     const prize_pool   = useStateStore(s => s?.tournamentInfo?.prize_pool ?? '');
+    // The PUBLIC bracket link — whatever site the bracket is on (Challonge,
+    // start.gg, a spreadsheet). Its own key, never `bracket_link`: that one is
+    // the loaded start.gg event, and the app reads its presence as "an event is
+    // loaded" and fetches from it. Blank shows the start.gg link where there is one.
+    const bracket_url  = useStateStore(s => s?.tournamentInfo?.bracket_url ?? '');
+    const sgLink       = useStateStore(s => s?.tournamentInfo?.bracket_link ?? '');
 
     const set = useCallback((field, value) => {
         setItem(`tournamentInfo.${field}`, value);
@@ -246,6 +252,10 @@ export default function TournamentInfo() {
                     </div>
                     <div className="col-span-4 sm:col-span-2">
                         <TextField label="Prize" placeholder="$0" value={prize_pool} onChange={e => set('prize_pool', e.currentTarget.value)} />
+                    </div>
+
+                    <div className="col-span-12">
+                        <TextField label="Bracket Link" placeholder={sgLink || 'e.g. challonge.com/your-bracket'} value={bracket_url} onChange={e => set('bracket_url', e.currentTarget.value)} />
                     </div>
                 </div>
 

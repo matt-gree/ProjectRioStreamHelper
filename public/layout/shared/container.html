@@ -90,16 +90,22 @@
      * preview-only: on air there is no ?feed=/?feedsel=, so the real feed
      * governs. See fed-container.js.
      */
+    // A per-side container's two sources differ only in this.
+    const TEAM = Number(params.get('team')) === 2 ? 2 : (params.get('team') ? 1 : null);
+
     initFedContainer({
       host,
       containerId: CONTAINER,
+      team: TEAM,
       perf: params.get('perf') === '1',
       // Resolved against the definition once it has loaded: a gallery preview
       // of one specific occupant names it with ?feed=, otherwise a container
       // samples as the first member the producer put on its roster.
-      sample: (def) => containerSample(
-        CONTAINER,
+      sample: (def, feedId) => containerSample(
+        feedId || CONTAINER,
         params.get('feed') || (def?.members || [])[0] || null,
+        def?.perSide ? (TEAM || 1) : (def?.scope?.team ?? null),
+        def?.scope?.scoreboard ?? null,
       ),
       forceElement: OverlayBase.PREVIEW_MODE ? params.get('feed') : null,
       previewSel: OverlayBase.PREVIEW_MODE ? parseFeedSel(params.get('feedsel')) : null,

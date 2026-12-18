@@ -2,7 +2,7 @@ import { createContext, memo, useCallback, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useSettingsStore } from '../../../context/store';
-import { liveName, useObsStore } from '../../../context/obs';
+import { liveName, ownerScene, useObsStore } from '../../../context/obs';
 import { obsStageKey, stageOrRun, usePending } from '../../../context/staging';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import { notifications } from '../../../lib/notify';
@@ -12,14 +12,17 @@ import { Button } from '../../../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
 import { FieldRow, KIT_INPUT } from '../kit';
 import { LAYOUT_SETTINGS, OVERRIDE_CAPABLE_TYPES } from '../../design/designConstants';
-import { settingsTypeOf } from '../elements';
+import { NAMED_BY_LOOK, settingsTypeOf } from '../elements';
 import { boardOfUrl } from '../../../lib/obs-binding';
 import { instanceId, variantParams, variantTagFor } from '../sources/instances';
 import { isFedPlacement, placementId } from '../sources/placements';
 import { useContainerActions, useContainerDefs, CONTAINER_DEFS_KEY } from '../containers/containers';
+import { looksForSide, parseFeedId, wornLooks } from '../../../../public/layout/lib/container-sides.js';
 import {
     defaultLookName, lookKey, lookOfUrl, looksOf, newLookId, urlWithLook,
 } from '../../../../public/layout/lib/looks.js';
+import { groupForNewLook, visibleLooks } from './look-groups';
+import { LookGroupMenu, useLookGroups } from './look-group-menu';
 
 /*
  * LOOKS on the console — a named variation of one element's settings, worn by a
@@ -61,12 +64,15 @@ export function usePlacementLook(element, placement) {
     const type = settingsTypeOf(element);
     const looks = useLooks(type);
     const fed = isFedPlacement({ ...placement, element });
+    // A member's, on its own side of a per-side container (`feedId`).
     const raw = fed
-        ? defs[placement?.slot]?.looks?.[element?.id] ?? null
+        ? looksForSide(defs[placement?.slot], memberSide(placement))[element?.id] ?? null
         : variantParams(placement?.variant).find(([p]) => p === 'look')?.[1] ?? null;
     const look = raw ? looks.find(l => l.id === raw) ?? null : null;
     return { type, look, looks, fed };
 }
+
+const memberSide = (placement) => parseFeedId(placement?.feedId).team;
 
 /*
  * WITH OBS CLOSED a catalog row has no URL to carry a look, so the pick is kept
@@ -99,7 +105,7 @@ export function useLookPlacement(placement) {
  * three scenes counts once) and container slots. The panel says so before an
  * edit, because an edit reaches all of them.
  */
-function useWearers(type, lookId, selfName) {
+function useWearers(type, lookId, selfName, selfSlot = null) {
     return useObsStore(useShallow((s) => {
         if (!lookId) return 0;
         const names = new Set();
@@ -111,9 +117,35 @@ function useWearers(type, lookId, selfName) {
         return names.size;
     })) + useSettingsStore((s) => {
         if (!lookId) return 0;
-        return Object.values(s?.production?.container_defs ?? {})
-            .filter(d => Object.values(d?.looks ?? {}).includes(lookId)).length;
+        // A container counts once per member wearing it — except the slot this
+        // panel IS, which is not an "other" wearer of its own look.
+        let n = 0;
+        for (const [cid, d] of Object.entries(s?.production?.container_defs ?? {})) {
+            for (const { member, look, team } of wornLooks(d)) {
+                const self = selfSlot && cid === selfSlot.container && member === selfSlot.member
+                    && (team ?? null) === (selfSlot.team ?? null);
+                if (look === lookId && !self) n += 1;
+            }
+        }
+        return n;
     });
+}
+
+/*
+ * The OTHER scenes that draw this very source. OBS's Duplicate Scene copies a
+ * scene by REFERENCE — same inputs — and a look lives on the source's URL, so
+ * a source in two scenes wears one look in both. Named, so the panel can say
+ * which scenes a pick will also change, and offer to split this one off.
+ */
+function useSharedScenes(sourceName, scene, owner = null) {
+    return useObsStore(useShallow((s) => {
+        if (!sourceName) return [];
+        const here = new Set([liveName(scene), owner && liveName(owner)].filter(Boolean));
+        return Object.entries(s.sceneItems || {})
+            .filter(([name, items]) => !here.has(name) && (items || []).some(it => it?.sourceName === sourceName))
+            .map(([name]) => name)
+            .sort();
+    }));
 }
 
 const pendingKey = (placement) => obsStageKey('look', [placement.item.sourceName]);
@@ -128,7 +160,28 @@ export const LookRow = memo(function LookRow({ element, placement, onSelect, cla
     const { setMemberLook } = useContainerActions();
     const [, setOffline] = useOfflineLooks();
     const pending = usePending(placement?.item && !fed ? pendingKey(placement) : '∅');
-    const wearers = useWearers(type, look?.id, placement?.item?.sourceName);
+    const { groups, active } = useLookGroups();
+    const wearers = useWearers(
+        type, look?.id, fed ? null : placement?.item?.sourceName,
+        fed ? { container: placement?.slot, member: element?.id, team: memberSide(placement) } : null,
+    );
+
+    const shared = useSharedScenes(!fed ? placement?.item?.sourceName : null, placement?.scene, placement?.item?.owner);
+    const [separating, setSeparating] = useState(false);
+    const separate = useCallback(async () => {
+        setSeparating(true);
+        try {
+            const { inputName } = await useObsStore.getState().separateSourceForScene({
+                scene: ownerScene(placement.scene, placement.item), itemId: placement.item.id,
+                sourceName: placement.item.sourceName,
+            });
+            notifications.show({ message: `${liveName(placement.scene)} now has its own source, ${inputName}. Its look no longer changes the other scenes.` });
+        } catch (e) {
+            notifications.show({ color: 'red', message: e?.message || String(e) });
+        } finally {
+            setSeparating(false);
+        }
+    }, [placement]);
 
     const offline = isCatalogRow(placement);
     const eligible = !element?.generic && !element?.container && hasLookableSettings(type)
@@ -136,7 +189,7 @@ export const LookRow = memo(function LookRow({ element, placement, onSelect, cla
 
     const wear = useCallback((to) => {
         if ((to || null) === (look?.id ?? null)) return;
-        if (fed) { setMemberLook(placement.slot, element.id, to || null); return; }
+        if (fed) { setMemberLook(placement.slot, element.id, to || null, memberSide(placement)); return; }
         if (offline) {
             setOffline((m) => {
                 const next = { ...m };
@@ -173,12 +226,26 @@ export const LookRow = memo(function LookRow({ element, placement, onSelect, cla
         const overlays = useSettingsStore.getState().overlays ?? {};
         const taken = Object.values(overlays).flatMap(b => Object.keys(b?.looks ?? {}));
         const id = newLookId(taken);
-        useSettingsStore.getState().setItem(lookKey(type, id), { name: defaultLookName(looks), values: {} });
+        const group = groupForNewLook(active);
+        useSettingsStore.getState().setItem(lookKey(type, id), {
+            name: defaultLookName(looks), values: {}, ...(group ? { group } : {}),
+        });
         wear(id);
-    }, [type, looks, wear]);
+    }, [type, looks, wear, active]);
 
     if (!eligible) return null;
     const shown = pending ? (pending.value || null) : (look?.id ?? null);
+    const offered = visibleLooks(looks, active, shown, groups);
+    // Grouped by group once any offered look is filed in one; flat otherwise.
+    const known = new Map(groups.map(g => [g.id, g]));
+    const sections = [];
+    const ungrouped = offered.filter(l => !known.has(l.group));
+    if (ungrouped.length) sections.push({ id: null, name: 'Ungrouped', looks: ungrouped });
+    for (const g of groups) {
+        const ls = offered.filter(l => l.group === g.id);
+        if (ls.length) sections.push({ id: g.id, name: g.name, looks: ls });
+    }
+    const flat = sections.length <= 1 && !sections[0]?.id;
 
     return (
         <FieldRow label="Look" staged={!!pending} className={className}>
@@ -189,13 +256,20 @@ export const LookRow = memo(function LookRow({ element, placement, onSelect, cla
                     className={cn(KIT_INPUT, 'w-40')}
                 >
                     <option value="">Main</option>
-                    {looks.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    {flat
+                        ? offered.map(l => <option key={l.id} value={l.id}>{l.name}</option>)
+                        : sections.map(sec => (
+                            <optgroup key={sec.id ?? '∅'} label={sec.name}>
+                                {sec.looks.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                            </optgroup>
+                        ))}
                 </select>
-                {look && <RenameLook type={type} look={look} />}
+                {look && <RenameLook type={type} look={look} groups={groups} />}
                 {look && <DeleteLook type={type} look={look} onDeleted={() => wear(null)} />}
                 <Button size="xs" variant="ghost" className="h-7 text-muted-foreground" onClick={create}>
                     <Plus /> New look
                 </Button>
+                <LookGroupMenu />
                 {look && wearers > 0 && (
                     <Text size="xs" span dimmed className="tabular-nums"
                         title="Changing this look changes every source wearing it">
@@ -203,34 +277,64 @@ export const LookRow = memo(function LookRow({ element, placement, onSelect, cla
                     </Text>
                 )}
             </div>
+            {shared.length > 0 && (
+                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+                    <Text size="xs" span className="text-muted-foreground">
+                        Same source as in {shared.join(', ')} — a look here changes {shared.length === 1 ? 'it' : 'them'} too.
+                    </Text>
+                    <Button size="xs" variant="ghost" className="h-6" disabled={separating} onClick={separate}
+                        title="Give this scene its own copy of the source, in the same place, so it can wear a different look">
+                        Separate for this scene
+                    </Button>
+                </div>
+            )}
         </FieldRow>
     );
 });
 
-function RenameLook({ type, look }) {
+function RenameLook({ type, look, groups }) {
     const [open, setOpen] = useState(false);
     const [name, setName] = useState(look.name);
-    const save = () => {
+    const commitName = () => {
         const v = name.trim();
-        if (v && v !== look.name) useSettingsStore.getState().setItem(`${lookKey(type, look.id)}.name`, v);
-        setOpen(false);
+        if (!v || v === look.name) return;
+        useSettingsStore.getState().setItem(`${lookKey(type, look.id)}.name`, v);
+        // Where the look IS the source (Info Text, Character Image) its OBS
+        // sources carry its name, so they follow it.
+        if (NAMED_BY_LOOK.has(type)) useObsStore.getState().renameSourcesForLook(look.id, look.name, v);
     };
+    const save = () => { commitName(); setOpen(false); };
+    const fileIn = (gid) => {
+        const store = useSettingsStore.getState();
+        if (gid) store.setItem(`${lookKey(type, look.id)}.group`, gid);
+        else store.deleteItem(`${lookKey(type, look.id)}.group`);
+    };
+    const known = groups.some(g => g.id === look.group);
     return (
-        <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) setName(look.name); }}>
+        <Popover open={open} onOpenChange={(o) => { if (!o) commitName(); setOpen(o); if (o) setName(look.name); }}>
             <PopoverTrigger asChild>
                 <Button size="xs" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground" aria-label={`Rename ${look.name}`}>
                     <Pencil />
                 </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-56">
-                <input
-                    autoFocus aria-label="Look name" value={name}
-                    onFocus={e => e.target.select()}
-                    onChange={e => setName(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') save(); }}
-                    onBlur={save}
-                    className={KIT_INPUT}
-                />
+                <Stack gap="xs">
+                    <input
+                        autoFocus aria-label="Look name" value={name}
+                        onFocus={e => e.target.select()}
+                        onChange={e => setName(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') save(); }}
+                        onBlur={commitName}
+                        className={KIT_INPUT}
+                    />
+                    {groups.length > 0 && (
+                        <select aria-label="Look group for this look" value={known ? look.group : ''}
+                            onChange={e => fileIn(e.target.value || null)} className={KIT_INPUT}>
+                            <option value="">Ungrouped</option>
+                            {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                        </select>
+                    )}
+                </Stack>
             </PopoverContent>
         </Popover>
     );
@@ -250,9 +354,12 @@ function DeleteLook({ type, look, onDeleted }) {
         let touched = false;
         const next = {};
         for (const [id, d] of Object.entries(defs)) {
-            const looks = Object.fromEntries(Object.entries(d?.looks ?? {}).filter(([, v]) => v !== look.id));
-            if (Object.keys(looks).length !== Object.keys(d?.looks ?? {}).length) touched = true;
-            next[id] = { ...d, looks };
+            const keep = bag => Object.fromEntries(Object.entries(bag ?? {}).filter(([, v]) => v !== look.id));
+            const looks = keep(d?.looks);
+            const side2Looks = keep(d?.side2?.looks);
+            if (Object.keys(looks).length !== Object.keys(d?.looks ?? {}).length
+                || Object.keys(side2Looks).length !== Object.keys(d?.side2?.looks ?? {}).length) touched = true;
+            next[id] = d?.side2 ? { ...d, looks, side2: { ...d.side2, looks: side2Looks } } : { ...d, looks };
         }
         onDeleted();
         if (touched) store.setItem(CONTAINER_DEFS_KEY, next);

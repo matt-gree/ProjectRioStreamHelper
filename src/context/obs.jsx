@@ -12,7 +12,7 @@ import {
 } from './obs-session';
 import { reconcileOnConnect, renameEverywhere, replayRenames } from './obs-renames';
 import {
-    followUrlWithName, repairSourceAddresses, upgradeRetiredCanvases, upgradeRetiredNames,
+    followUrlWithName, renameSourcesForLook, repairSourceAddresses, upgradeRetiredCanvases, upgradeRetiredNames,
 } from './obs-source-passes';
 import {
     renderedSize, sizeMatchTransform, redrawPlan, rescaleForSource, reshapePatch, isCropped, stretchOf,
@@ -150,6 +150,9 @@ export const useObsStore = create((set) => ({
     studioMode: false,
     programScene: null,
     previewScene: null,
+    // The OBS scene collection that is open, or null (not connected, or an OBS
+    // too old to say). Looks can be grouped by it — see stage/look-groups.js.
+    sceneCollection: null,
     // sceneName -> [{ id, sourceName, enabled, inputKind, isGroup, url, isPrsh }]
     // Only mirrored scenes appear here; see `tracked`.
     sceneItems: {},
@@ -485,6 +488,10 @@ export const useObsStore = create((set) => ({
     // Re-run the address repair (PRSH's socket reconnecting: a restart may
     // have changed its LAN bind or port while OBS stayed connected).
     repairSourceAddresses: () => (useObsStore.getState().status === 'connected' ? repairSourceAddresses() : null),
+    // A look named its sources (Info Text, Character Image) and was renamed.
+    renameSourcesForLook: (lookId, from, to) => (
+        useObsStore.getState().status === 'connected' ? renameSourcesForLook(lookId, from, to) : Promise.resolve(0)
+    ),
 
     addBrowserSource: async ({ inputName, url, width, height, sceneName, enabled = true }) => {
         if (!session.client) throw new Error('Not connected to OBS');
@@ -537,6 +544,57 @@ export const useObsStore = create((set) => ({
             overlay: true,
         });
         return { sourceName };
+    },
+
+    /*
+     * Give ONE scene its own copy of a browser source that several scenes
+     * share — the console's "Separate for this scene".
+     *
+     * OBS's Duplicate Scene does not duplicate sources: the copy REFERENCES the
+     * same inputs, and an input is global. A source's look (and board, and
+     * layout) lives on its URL, so a duplicated scene could never wear a
+     * different look from the scene it was copied from — every pick landed in
+     * both. This makes a new input with the same settings, puts it exactly
+     * where the old item was (transform, layer, visibility), and only then
+     * removes the old item from THIS scene; the other scenes keep the original.
+     * Filters are not copied (they belong to the input, and a PRSH overlay has
+     * none by default).
+     */
+    separateSourceForScene: async ({ scene, itemId, sourceName, url = null }) => {
+        if (!session.client) throw new Error('Not connected to OBS');
+        const c = session.client;
+        scene = liveName(scene);
+        sourceName = liveName(sourceName);
+        const [{ inputSettings }, { sceneItemTransform: t }, { sceneItemIndex }, { sceneItemEnabled }, { inputs }] = await Promise.all([
+            c.call('GetInputSettings', { inputName: sourceName }),
+            c.call('GetSceneItemTransform', { sceneName: scene, sceneItemId: itemId }),
+            c.call('GetSceneItemIndex', { sceneName: scene, sceneItemId: itemId }),
+            c.call('GetSceneItemEnabled', { sceneName: scene, sceneItemId: itemId }),
+            c.call('GetInputList'),
+        ]);
+        const taken = new Set(inputs.map(i => i.inputName));
+        let name = `${sourceName} (${scene})`;
+        for (let n = 2; taken.has(name); n++) name = `${sourceName} (${scene}) ${n}`;
+        const settings = { ...inputSettings };
+        if (url) settings.url = await resolveUrlForObs(url, useSettingsStore.getState());
+        const { sceneItemId } = await c.call('CreateInput', {
+            sceneName: scene, inputName: name, inputKind: 'browser_source',
+            inputSettings: settings, sceneItemEnabled: false,
+        });
+        // Read-only fields come back on a Get and are refused on a Set; a box
+        // with no bounds type is zero-sized and refused too.
+        const { sourceWidth: _sw, sourceHeight: _sh, width: _w, height: _h, ...transform } = t || {};
+        if (!transform.boundsType || transform.boundsType === 'OBS_BOUNDS_NONE') {
+            delete transform.boundsWidth;
+            delete transform.boundsHeight;
+        }
+        await c.call('SetSceneItemTransform', { sceneName: scene, sceneItemId, sceneItemTransform: transform });
+        await c.call('SetSceneItemIndex', { sceneName: scene, sceneItemId, sceneItemIndex });
+        // Swap in one breath: the new item on, then the shared one out, so a
+        // scene on air never shows neither.
+        if (sceneItemEnabled) await c.call('SetSceneItemEnabled', { sceneName: scene, sceneItemId, sceneItemEnabled: true });
+        await c.call('RemoveSceneItem', { sceneName: scene, sceneItemId: itemId });
+        return { inputName: name, sceneItemId };
     },
 
     // Flip the intro animation on every live PRSH browser source that serves a
@@ -685,7 +743,7 @@ export const useObsStore = create((set) => ({
         session.client = null;
         set({
             status: 'disconnected', error: null, obsVersion: null,
-            studioMode: false, programScene: null, previewScene: null,
+            studioMode: false, programScene: null, previewScene: null, sceneCollection: null,
             sceneItems: {}, scenes: [], mirroredScenes: [],
         });
         if (client) { try { await client.disconnect(); } catch { /* ignore */ } }
@@ -749,6 +807,7 @@ export function friendlyError(e, { host, port } = {}) {
 
 async function refreshAll(gen) {
     if (!session.client || gen !== session.generation) return;
+    refreshSceneCollection(gen);
     try {
         const [{ studioModeEnabled }, sceneList] = await Promise.all([
             session.client.call('GetStudioModeEnabled'),
@@ -776,6 +835,22 @@ async function refreshAll(gen) {
         await Promise.all([...session.tracked].map(n => refreshScene(n, gen)));
     } catch (e) {
         if (gen === session.generation) console.debug('OBS refreshAll failed', e);
+    }
+}
+
+/*
+ * Which scene collection is open. Its own request, off the critical path: an
+ * answer that fails (an old obs-websocket, a test fake) must not take the scene
+ * mirror down with it — it only means looks can't follow the collection.
+ */
+async function refreshSceneCollection(gen) {
+    try {
+        const { currentSceneCollectionName } = await session.client.call('GetSceneCollectionList');
+        if (gen === session.generation) {
+            useObsStore.setState({ sceneCollection: currentSceneCollectionName || null });
+        }
+    } catch {
+        if (gen === session.generation) useObsStore.setState({ sceneCollection: null });
     }
 }
 
@@ -880,7 +955,7 @@ function wireEvents(client, gen) {
     client.on('ConnectionClosed', () => {
         if (!alive()) return;
         useObsStore.setState({
-            status: 'disconnected', studioMode: false,
+            status: 'disconnected', studioMode: false, sceneCollection: null,
             programScene: null, previewScene: null, sceneItems: {}, scenes: [],
         });
         scheduleReconnect();
@@ -913,6 +988,13 @@ function wireEvents(client, gen) {
         if (!alive()) return;
         useObsStore.setState({ previewScene: sceneName });
         track(sceneName, gen);
+    });
+
+    // A new collection is a new set of scenes and sources: mirror it afresh.
+    client.on('CurrentSceneCollectionChanged', ({ sceneCollectionName }) => {
+        if (!alive()) return;
+        useObsStore.setState({ sceneCollection: sceneCollectionName || null });
+        refreshAll(gen);
     });
 
     client.on('StudioModeStateChanged', ({ studioModeEnabled }) => {

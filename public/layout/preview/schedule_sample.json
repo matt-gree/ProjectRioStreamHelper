@@ -10,6 +10,33 @@
       6,
       7
     ],
+    "schedule.queues": [
+      {
+        "id": "winners",
+        "title": "Winners",
+        "matches": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": "losers",
+        "title": "Losers",
+        "matches": [
+          3,
+          4,
+          5
+        ]
+      },
+      {
+        "id": "finals",
+        "title": "Finals",
+        "matches": [
+          6,
+          7
+        ]
+      }
+    ],
     "match.1": {
       "label": "Winners Semi",
       "stage": "post",

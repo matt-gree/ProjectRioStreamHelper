@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { TooltipProvider } from '../../../components/ui/tooltip';
 import { useParticipantsStore } from '../../../context/participants';
@@ -60,6 +60,26 @@ describe('a side picked without a Rio ID', () => {
 
     it('says nothing when no one is picked', () => {
         ui(draftFor({}));
+        expect(screen.getByText('Pick participant…')).toBeInTheDocument();
+        expect(screen.queryByText(/No Rio ID/)).not.toBeInTheDocument();
+    });
+});
+
+describe('taking a side back to TBD', () => {
+    it('offers Clear only while someone is picked', () => {
+        ui(draftFor({}));
+        fireEvent.click(screen.getByText('Pick participant…'));
+        expect(document.querySelector('[data-clear-participant]')).toBeNull();
+        cleanup();
+
+        ui(draftFor({ participantId: 'p2', rioName: 'MattGree' }));
+        fireEvent.click(screen.getByText('MattGree'));
+        expect(screen.getByText(/back to TBD/)).toBeInTheDocument();
+    });
+
+    it('a staged clear shows the placeholder and no missing-Rio-ID warning', () => {
+        ui(draftFor({ participantId: 'p1', rioName: '' },
+            { 'player.1.pick': { participantId: '', rioName: '', _name: '' } }));
         expect(screen.getByText('Pick participant…')).toBeInTheDocument();
         expect(screen.queryByText(/No Rio ID/)).not.toBeInTheDocument();
     });

@@ -67,7 +67,11 @@ export function looksOf(overlays, type) {
     if (!bag || typeof bag !== 'object') return [];
     return Object.entries(bag)
         .filter(([, l]) => l && typeof l === 'object')
-        .map(([id, l]) => ({ id, name: l.name || 'Untitled', values: l.values || {} }));
+        // `group` is the console's filing (src/routes/production/stage/look-groups.js);
+        // nothing on air reads it.
+        .map(([id, l]) => ({
+            id, name: l.name || 'Untitled', values: l.values || {}, ...(l.group ? { group: l.group } : {}),
+        }));
 }
 
 /*

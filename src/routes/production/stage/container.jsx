@@ -48,9 +48,10 @@ function CarryDot({ on }) {
  * hand. Offering `Hand back` there would clear a feed the engine immediately
  * puts back, a press that visibly does nothing.
  */
-const ShowButton = memo(function ShowButton({ element, def }) {
-    const { feed, mine, staged, canPush, toggle, setFeed } = useContainerPush(element, def.scoreboard, def.id);
-    const reason = useFeedReason(def.id);
+const ShowButton = memo(function ShowButton({ element, def, feedId }) {
+    // `feedId` is THIS source's instance — one side of a per-side container.
+    const { feed, mine, staged, canPush, toggle, setFeed } = useContainerPush(element, def.scoreboard, feedId);
+    const reason = useFeedReason(feedId);
     const held = mine && reason === 'manual';
     // A rule's member is HELD by writing what is already up as the producer's:
     // any feed write the engine did not make is a push.
@@ -75,12 +76,12 @@ const ShowButton = memo(function ShowButton({ element, def }) {
  * The on-air half: one row per member with the manual pick, and the way to the
  * Containers tab. Nothing here changes what the container IS.
  */
-const OnAirRow = memo(function OnAirRow({ element, def, carrying }) {
+const OnAirRow = memo(function OnAirRow({ element, def, feedId, carrying }) {
     return (
         <div data-member={element.id} className="flex min-h-7 items-center gap-2 rounded-md px-1.5 hover:bg-accent/40">
             <CarryDot on={carrying} />
             <Text size="xs" span truncate className="min-w-0 flex-1 text-foreground">{element.name}</Text>
-            <ShowButton element={element} def={def} />
+            <ShowButton element={element} def={def} feedId={feedId} />
         </div>
     );
 });
@@ -89,7 +90,9 @@ export default function ContainerStage({ element, placement }) {
     const id = element.container ?? placement?.container;
     const defs = useContainerDefs();
     const def = id ? defs[id] : null;
-    const carrying = useCarrying(id);
+    // A per-side container's source is one side of it, with its own feed.
+    const feedId = placement?.feedId ?? id;
+    const carrying = useCarrying(feedId);
     const rules = useContainerAutomations(id);
     const openOnTab = useOpenOnContainersTab();
 
@@ -121,7 +124,7 @@ export default function ContainerStage({ element, placement }) {
                     <Text size="xs" dimmed className="px-1.5">Nothing on it yet.</Text>
                 )}
                 {members.map(el => (
-                    <OnAirRow key={el.id} element={el} def={def} carrying={(placement?.carrying ?? carrying) === el.id} />
+                    <OnAirRow key={el.id} element={el} def={def} feedId={feedId} carrying={(placement?.carrying ?? carrying) === el.id} />
                 ))}
             </div>
 

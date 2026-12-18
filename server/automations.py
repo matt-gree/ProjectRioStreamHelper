@@ -365,6 +365,44 @@ def _scope_of(def_) -> tuple[int, int]:
     return (sb if sb >= 1 else 1), (2 if team == 2 else 1)
 
 
+# ── per-side containers ─────────────────────────────────────────────────────
+#
+# A container with `perSide` is ONE definition run as TWO instances, side 1 and
+# side 2 — the shape the paired elements (Roster, Stat Bar …) already have,
+# where one element is two `?team=` sources. Each instance has its own feed and
+# reason (`production.feed.container.{id}~{T}`), its own timers and its own
+# hold, and every rule is expanded once per side with "this container's side"
+# meaning that instance's side. A single-sided container keeps its plain id, so
+# nothing that existed before has to move. Mirrored in the console and the
+# shell by public/layout/lib/container-sides.js.
+
+SIDE_SEP = "~"
+
+
+def per_side(def_) -> bool:
+    return isinstance(def_, dict) and bool(def_.get("perSide"))
+
+
+def container_instances(defs) -> dict:
+    """Every live container instance: {feed id: (container id, def, team)}."""
+    out = {}
+    for cid, def_ in (defs or {}).items():
+        if not isinstance(def_, dict):
+            continue
+        sb, team = _scope_of(def_)
+        if per_side(def_):
+            for t in (1, 2):
+                out[f"{cid}{SIDE_SEP}{t}"] = (cid, def_, t)
+        else:
+            out[cid] = (cid, def_, team)
+    return out
+
+
+def instance_of(defs, fid):
+    """(container id, def, team) for one feed id, or None if it names nothing."""
+    return container_instances(defs if isinstance(defs, dict) else {}).get(fid)
+
+
 def _resting_of(def_) -> str | None:
     """The member a container shows OTHERWISE, if the roster still holds it."""
     if not isinstance(def_, dict):
@@ -394,7 +432,26 @@ def _conditions_of(raw) -> list[tuple[str, str, int]] | None:
     return out
 
 
-def normalize_rule(rid: str, entry, defs: dict) -> Rule | None:
+def normalize_rules(rid: str, entry, defs: dict) -> list:
+    """A stored rule as the engine runs it: one Rule, or one per side for a
+    per-side container — each aimed at its own instance, so a moment on side 2
+    fires side 2's container and spends side 2's once-per allowance."""
+    container = entry.get("container") if isinstance(entry, dict) else None
+    def_ = defs.get(container) if container else None
+    if not per_side(def_):
+        rule = normalize_rule(rid, entry, defs)
+        return [rule] if rule else []
+    out = []
+    for t in (1, 2):
+        rule = normalize_rule(rid, entry, defs, team=t)
+        if rule:
+            rule.id = f"{rid}{SIDE_SEP}{t}"
+            rule.container = f"{container}{SIDE_SEP}{t}"
+            out.append(rule)
+    return out
+
+
+def normalize_rule(rid: str, entry, defs: dict, team: int | None = None) -> Rule | None:
     """A stored rule as the engine runs it, or None for one that cannot fire.
 
     Inert rather than an error for every way a rule can go stale: rosters and
@@ -408,7 +465,8 @@ def normalize_rule(rid: str, entry, defs: dict) -> Rule | None:
     if not isinstance(def_, dict) or not member or member not in (def_.get("members") or []):
         return None
     kind = entry.get("kind")
-    sb, team = _scope_of(def_)
+    sb, scope_team = _scope_of(def_)
+    team = team if team in (1, 2) else scope_team
     subject = entry.get("subject") or "scope"
     if subject not in SUBJECTS:
         return None
@@ -544,9 +602,7 @@ class Automations:
         rules: list[Rule] = []
         if isinstance(raw, dict):
             for rid, entry in raw.items():
-                rule = normalize_rule(rid, entry, defs)
-                if rule:
-                    rules.append(rule)
+                rules.extend(normalize_rules(rid, entry, defs))
         # The producer's order, with the id as a stable tie-break so two rules
         # saved at the same position never swap between restarts.
         rules.sort(key=lambda r: (r.order, r.id))
@@ -561,7 +617,7 @@ class Automations:
         cls._boards = frozenset(r.scoreboard for r in rules)
         cls._stateful = frozenset(r.container for r in rules if r.kind == "while")
         cls._resting_ids = frozenset(
-            cid for cid, d in defs.items() if _resting_of(d)
+            fid for fid, (_, d, _t) in container_instances(defs).items() if _resting_of(d)
         )
         # A rule that is no longer what it was cannot still be up.
         live = {r.id for r in rules}
@@ -660,7 +716,8 @@ class Automations:
     @classmethod
     def _scope_touched(cls, container: str, touched: set) -> bool:
         defs = Settings.Get("production.container_defs", {}) or {}
-        sb, _ = _scope_of(defs.get(container) if isinstance(defs, dict) else None)
+        inst = instance_of(defs, container)
+        sb, _ = _scope_of(inst[1] if inst else None)
         return sb in touched
 
     # The pre-write baseline of every pair `_detect` moved this write, for the
@@ -765,11 +822,12 @@ class Automations:
                 if payload:
                     return payload, STATE
         defs = Settings.Get("production.container_defs", {}) or {}
-        def_ = defs.get(container) if isinstance(defs, dict) else None
+        inst = instance_of(defs, container)
+        def_ = inst[1] if inst else None
         resting = _resting_of(def_)
         if resting:
-            sb, team = _scope_of(def_)
-            payload = resolve_content(resting, sb, team)
+            sb, _ = _scope_of(def_)
+            payload = resolve_content(resting, sb, inst[2])
             if payload:
                 return payload, RESTING
         return None, RESTING
@@ -827,7 +885,7 @@ class Automations:
         if container in cls._manual or container in cls._active:
             return
         defs = Settings.Get("production.container_defs", {}) or {}
-        if not isinstance(defs, dict) or not isinstance(defs.get(container), dict):
+        if instance_of(defs, container) is None:
             return
         payload, reason = cls.baseline(container)
 
@@ -871,25 +929,37 @@ class Automations:
         defs = Settings.Get("production.container_defs", {}) or {}
         if not isinstance(defs, dict):
             return
-        orphans = [
-            f"{key}.{cid}"
-            for key in (FEED_KEY, REASON_KEY)
-            for cid in (deep_get(State.state, key) or {})
-            if cid not in defs
-        ]
-        if orphans:
-            await State.UnsetBatch(orphans)
-            await State.Save()
+        await cls._drop_orphans(defs)
         cls.rules()
-        for container, def_ in defs.items():
-            if not isinstance(def_, dict):
-                continue
+        for container, (_, def_, _t) in container_instances(defs).items():
             live = deep_get(State.state, f"{FEED_KEY}.{container}")
             if live is not None and cls.reason(container) == MANUAL:
                 cls._manual.add(container)
                 continue
             if _resting_of(def_) or live is not None or container in cls._stateful:
                 await cls.apply_baseline(container)
+
+    @classmethod
+    async def _drop_orphans(cls, defs):
+        """Unset every feed/reason naming no live instance — a deleted
+        container, or a container's other shape after its per-side switch
+        flipped (its plain id when it went per-side, its `~1`/`~2` when it came
+        back). Nothing a producer can see could clear them, and a container
+        rebuilt under the same id would inherit them."""
+        live = container_instances(defs)
+        orphans = [
+            f"{key}.{fid}"
+            for key in (FEED_KEY, REASON_KEY)
+            for fid in (deep_get(State.state, key) or {})
+            if fid not in live
+        ]
+        for fid in {o.split(".")[-1] for o in orphans}:
+            cls._manual.discard(fid)
+            cls._active.pop(fid, None)
+            cls._cancel_timer(fid)
+        if orphans:
+            await State.UnsetBatch(orphans)
+            await State.Save()
 
     @classmethod
     async def on_settings(cls, keys) -> None:
@@ -913,8 +983,9 @@ class Automations:
         defs = Settings.Get("production.container_defs", {}) or {}
         if not isinstance(defs, dict):
             return
-        for container, def_ in defs.items():
-            if not isinstance(def_, dict) or container in cls._manual or container in cls._active:
+        await cls._drop_orphans(defs)
+        for container in container_instances(defs):
+            if container in cls._manual or container in cls._active:
                 continue
             payload, reason = cls.baseline(container)
             live = deep_get(State.state, f"{FEED_KEY}.{container}")

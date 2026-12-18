@@ -446,7 +446,15 @@ class Participants:
         from server.playerplates import PlayerPlates
         from server.utils.projection import run_startup_projection
 
+        # The fixtures' own copies of each Rio ID first, so the boards projected
+        # next and the fixtures (the schedule, the Match desk) agree.
+        await run_startup_projection("Participants→Match ids", Match.sync_identities())
         await run_startup_projection("Participants→Match", Match.project_all())
+        # A board with no match bound took its names from the feed, which only
+        # resurfaces on a frame — a finished game sends none.
+        from server.rio.apply import refresh_unbound_identities
+
+        await run_startup_projection("Participants→Boards", refresh_unbound_identities())
         await run_startup_projection("Participants→Commentary", Commentary.project())
         await run_startup_projection("Participants→PlayerPlates", PlayerPlates.project())
         await run_startup_projection("Participants→Organizers", Organizers.project())

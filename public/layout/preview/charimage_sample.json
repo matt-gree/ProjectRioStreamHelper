@@ -1,0 +1,11 @@
+{
+  "state": {
+    "score.{sb}": {
+      "game_id": "",
+      "player": {
+        "1": { "rioName": "MattGree", "rio_captainIndex": 0, "port": 0, "character": { "0": { "name": "Mario" } } },
+        "2": { "rioName": "Flatbread", "rio_captainIndex": 0, "port": 1, "character": { "0": { "name": "Bowser" } } }
+      }
+    }
+  }
+}

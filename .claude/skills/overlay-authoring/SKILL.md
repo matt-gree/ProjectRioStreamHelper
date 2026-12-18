@@ -181,12 +181,15 @@ Rules the runtime encodes:
   attribute-level test still green. Pinned by a test. **Never `will-change:
   opacity`** on a layer (resident composited layer → rastered once, GPU-scaled →
   the scoreboard-meld blur).
-- **Native size, centered, never scaled.** `memberBox` gives a member that fits
-  its own native box; a member with no declared size, or one LARGER than its
-  container, **fills** instead — that second case is unrepresentable in the
-  console (`fitsContainer`) but a source whose definition was deleted measures
-  its own page and can still produce it, so it fills rather than being clipped
-  by a box it overflows.
+- **Native size, placed, never scaled.** `memberBox` gives every member its own
+  native box, placed by its anchor; a member LARGER than its container (a size
+  the producer chose) is CLIPPED by the layer, not filled — filling would hand
+  its mount a smaller viewport, and a mount that fits its art to its viewport
+  would scale it. Only a member with no declared size fills. A mount that
+  draws less than its canvas (a card whose bands collapse) reports its real
+  edges as `contentBox()` — the card's TARGET geometry, in canvas pixels — and
+  the container anchors that box instead, re-placing after every update. Never
+  measure it off the page: a box that tracks text length makes a member drift.
   *Corollary:* **a member mount must measure its own host, not `window`.**
   The since-deleted fed stats bar read the window in its autoScale and would have
   blown a 325×120 card up ~6× inside a 1920×1080 container, out of the box it is

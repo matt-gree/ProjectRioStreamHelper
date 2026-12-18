@@ -62,3 +62,20 @@ async def test_a_finished_game_still_reads_restored_after_a_boot():
     await boards.mark_restored()
 
     assert boards.board_lifecycle(1) == "restored"
+
+
+@pytest.mark.asyncio
+async def test_a_real_frame_retires_a_stale_not_following_flag():
+    """The API pool writes `live_following = False` when a followed game leaves
+    the ongoing feed. A board later fed by the local HUD must not stay STALLED on
+    that latch while frames arrive."""
+    await Settings.Set("scoreboards.active", [1])
+    await State.SetBatch([("score.1.game_id", "api-game"), ("score.1.live_following", False)])
+    assert boards.board_lifecycle(1) == "stranded"
+
+    await apply_parsed_game_to_state(
+        {"game_id": "hud-game", "away_player": {}, "home_player": {}}, 1
+    )
+
+    assert deep_get(State.state, "score.1.live_following") is True
+    assert boards.board_lifecycle(1) == "live"

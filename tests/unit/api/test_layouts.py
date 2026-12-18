@@ -194,3 +194,36 @@ def test_windows_catalog_urls_still_match_the_element_registry(rel, pattern):
     from pathlib import PureWindowsPath
     url = layout_url("http://host:5260", PureWindowsPath(rel))
     assert re.search(pattern, url), f"{url!r} no longer matches {pattern!r}"
+
+
+async def test_each_info_text_look_is_a_row_of_its_own(isolate_user_data):
+    """For Info Text a look is a named source ("Competition Title"), so it is
+    offered on the Text shelf beside the plain row, and the URL wears it — the
+    OBS input Add creates is that look from the start."""
+    await Settings.Load()
+    Settings.settings.setdefault("overlays", {})["infotext"] = {
+        "looks": {"ka": {"name": "Competition Title", "values": {}}, "kbad": "nope"},
+    }
+    from types import SimpleNamespace
+    resp = await list_layouts(SimpleNamespace(headers={"host": "h:1"}))
+    rows = [r for r in orjson.loads(resp.body) if r["type"] == "infotext"]
+    assert [r["name"] for r in rows] == ["Info Text", "Competition Title"]
+    assert all(r["group"] == "text" for r in rows)
+    assert rows[1]["url"] == "http://h:1/layout/eventheader/infotext.html?look=ka"
+    assert rows[1]["look"] == "ka"
+
+
+@pytest.mark.asyncio
+async def test_each_character_image_look_is_a_row_on_the_images_shelf(isolate_user_data):
+    """Character Image is named by its look the same way ("Side 1 Captain")."""
+    await Settings.Load()
+    Settings.settings.setdefault("overlays", {})["charimage"] = {
+        "looks": {"kc": {"name": "Side 1 Captain", "values": {"side": "1"}}},
+    }
+    from types import SimpleNamespace
+    resp = await list_layouts(SimpleNamespace(headers={"host": "h:1"}))
+    rows = [r for r in orjson.loads(resp.body) if r["type"] == "charimage"]
+    assert [r["name"] for r in rows] == ["Character Image", "Side 1 Captain"]
+    assert all(r["group"] == "image" for r in rows)
+    assert rows[1]["url"] == "http://h:1/layout/image/charimage.html?look=kc"
+    assert (rows[0]["width"], rows[0]["height"]) == (600, 600)

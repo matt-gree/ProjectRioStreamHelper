@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renameForUrl, sourceNameFor, sourceNameForUrl, upgradeRetiredName } from './sourcename';
+import { renameForLook, renameForUrl, sourceNameFor, sourceNameForUrl, upgradeRetiredName } from './sourcename';
 import { ELEMENTS } from '../elements';
 
 const H = 'http://127.0.0.1:5260/layout';
@@ -100,5 +100,38 @@ describe('upgradeRetiredName — the one-time pass', () => {
         const once = upgradeRetiredName('Stat Bar — Side 2 2', BAR('scoreboard=2&team=2'), two);
         expect(once).toBe('Stat Bar — Side 2 (Board 2)');
         expect(upgradeRetiredName(once, BAR('scoreboard=2&team=2'), two)).toBeNull();
+    });
+});
+
+describe('a source NAMED BY ITS LOOK (Info Text, Character Image)', () => {
+    const IT = 'http://localhost:5260/layout/eventheader/infotext.html?scoreboard=1';
+    const CI = 'http://localhost:5260/layout/image/charimage.html?scoreboard=2';
+    const overlays = {
+        infotext: { looks: { ka: { name: 'Bracket Link' }, kb: { name: 'Competition Title' } } },
+        charimage: { looks: { kc: { name: 'Side 1 Captain' } } },
+    };
+
+    it('follows a look rename — with or without its board — and leaves a typed name alone', () => {
+        expect(renameForLook('Bracket Link', `${IT}&look=ka`, 'Bracket Link', 'Bracket')).toBe('Bracket');
+        expect(renameForLook('Side 1 Captain (Board 2)', `${CI}&look=kc`, 'Side 1 Captain', 'P1 Captain', { boards: [1, 2] }))
+            .toBe('P1 Captain (Board 2)');
+        expect(renameForLook('My own name', `${IT}&look=ka`, 'Bracket Link', 'Bracket')).toBeNull();
+    });
+
+    it('is never applied to an element whose look is only styling', () => {
+        const SB = 'http://localhost:5260/layout/scoreboard1/statsbar.html?scoreboard=1&team=1&look=ka';
+        expect(renameForLook('Break', SB, 'Break', 'Intermission')).toBeNull();
+    });
+
+    it('switching the look a source wears renames it to the new look', () => {
+        expect(renameForUrl('Bracket Link', `${IT}&look=ka`, `${IT}&look=kb`, { overlays })).toBe('Competition Title');
+        // Main → a look, and back.
+        expect(renameForUrl('Info Text', IT, `${IT}&look=ka`, { overlays })).toBe('Bracket Link');
+        expect(renameForUrl('Bracket Link', `${IT}&look=ka`, IT, { overlays })).toBe('Info Text');
+    });
+
+    it('names a new source after its look', () => {
+        expect(sourceNameForUrl(`${CI}&look=kc`, { lookName: 'Side 1 Captain' })).toBe('Side 1 Captain');
+        expect(sourceNameForUrl(CI)).toBe('Character Image');
     });
 });

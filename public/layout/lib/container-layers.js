@@ -92,17 +92,20 @@ export function resolveFeed({ live = null, forceElement = null, previewSel = nul
  * safe for exactly the reason scaling was not: no aspect math, no resampling,
  * no blur.
  *
- * FILL is the fallback for the two cases where a native box would be a lie:
+ * FILL is the fallback for the one case where a native box would be a lie: a
+ * member with no declared native size, which means "I am whatever I am given"
+ * (the fluid layouts).
  *
- *   - a member with no declared native size, which means "I am whatever I am
- *     given" (the fluid layouts), and
- *   - a member LARGER than its container, which the console makes
- *     unrepresentable (`fitsContainer`) but a pre-2.0 named shell or a
- *     hand-edited definition can still produce. Filling is what those did
- *     before containers became definitions, so an overflowing member degrades
- *     to its old behaviour instead of being clipped by a box it overflows.
+ * A member LARGER than its container is CLIPPED, not filled. The container's
+ * size is the producer's choice now (src/routes/production/containers —
+ * `recommendedSizes`), and a box smaller than a member is a deliberate one, so
+ * the member draws at native size where its anchor puts it and the layer cuts
+ * off what falls outside — the anchor choosing which part shows. Filling would
+ * have handed the member a smaller viewport, and every mount that fits its art
+ * to its viewport would have SCALED it, which is the one thing a container
+ * never does. `overflow` stays on the result so the shell can say so once.
  */
-export function memberBox(native, container, offset = null) {
+export function memberBox(native, container, offset = null, content = null) {
     const [nw, nh] = Array.isArray(native) ? native : [];
     if (!nw || !nh) return { fill: true };
     const cw = Number(container?.width) || 0;
@@ -110,10 +113,48 @@ export function memberBox(native, container, offset = null) {
     // No container size known (a legacy shell whose definition is gone): trust
     // the member's own size rather than guessing from the viewport.
     if (!cw || !ch) return { fill: false, width: nw, height: nh };
-    if (nw > cw || nh > ch) return { fill: true, overflow: true };
     const box = { fill: false, width: nw, height: nh };
+    const drawn = drawnWithin(content, nw, nh);
+    if (drawn) {
+        // Anchored by what it DRAWS: the canvas is placed so that the drawn box
+        // lands where the anchor says — centred by default, like a canvas is.
+        if (drawn.width > cw || drawn.height > ch) box.overflow = true;
+        return { ...box, ...contentOffset(drawn, cw, ch, offset) };
+    }
+    if (nw > cw || nh > ch) box.overflow = true;
     const at = memberOffset(nw, nh, cw, ch, offset);
     return at ? { ...box, ...at } : box;
+}
+
+/*
+ * A member's DRAWN box — what it actually puts on screen, in its own canvas
+ * pixels — when its mount reports one (`contentBox()`), else null and the
+ * canvas stands in.
+ *
+ * A member's canvas is the most it could ever draw: the Stat Bar's 452×174 is
+ * its card with every band open, and with its roster band off it draws 452×118
+ * at the top of that. Anchored by the canvas it sat 28px above centre and, in a
+ * container its own size, could not be moved at all. So a mount that knows its
+ * card's real edges reports them, and the container anchors those.
+ *
+ * Opt-in per mount and from the mount's own geometry — never measured off the
+ * page, which would make a member drift whenever a name got longer mid-show.
+ * A box outside the canvas is ignored rather than trusted.
+ */
+function drawnWithin(c, nw, nh) {
+    if (!c) return null;
+    const x = Number(c.x) || 0, y = Number(c.y) || 0;
+    const w = Number(c.width), h = Number(c.height);
+    if (!(w > 0 && h > 0) || x < 0 || y < 0 || x + w > nw + 0.5 || y + h > nh + 0.5) return null;
+    return { x, y, width: w, height: h };
+}
+
+export function contentOffset(drawn, cw, ch, offset) {
+    const { h, v, x, y } = anchorOf(offset);
+    return {
+        left: Math.round((cw - drawn.width) * H_ANCHOR[h] - drawn.x) + x,
+        top: Math.round((ch - drawn.height) * V_ANCHOR[v] - drawn.y) + y,
+    };
 }
 
 /*
@@ -142,23 +183,32 @@ export function memberBox(native, container, offset = null) {
 const H_ANCHOR = { left: 0, center: 0.5, right: 1 };
 const V_ANCHOR = { top: 0, center: 0.5, bottom: 1 };
 
+// "bottom-left" and friends; a bare "bottom" means bottom-center.
+function anchorOf(offset) {
+    const { anchor = 'center', x = 0, y = 0 } = offset && typeof offset === 'object' ? offset : {};
+    const parts = String(anchor).split('-');
+    return {
+        anchor,
+        v: parts.find(p => p in V_ANCHOR) ?? 'center',
+        h: parts.find(p => p in H_ANCHOR) ?? 'center',
+        x: Number(x) || 0,
+        y: Number(y) || 0,
+    };
+}
+
 export function memberOffset(nw, nh, cw, ch, offset) {
     if (!offset || typeof offset !== 'object') return null;
-    const { anchor = 'center', x = 0, y = 0 } = offset;
-    // "bottom-left" and friends; a bare "bottom" means bottom-center.
-    const parts = String(anchor).split('-');
-    const v = parts.find(p => p in V_ANCHOR) ?? 'center';
-    const h = parts.find(p => p in H_ANCHOR) ?? 'center';
+    const { anchor, h, v, x, y } = anchorOf(offset);
     if (anchor === 'center' && !x && !y) return null;   // the default, expressed
     return {
-        left: Math.round((cw - nw) * H_ANCHOR[h]) + (Number(x) || 0),
-        top: Math.round((ch - nh) * V_ANCHOR[v]) + (Number(y) || 0),
+        left: Math.round((cw - nw) * H_ANCHOR[h]) + x,
+        top: Math.round((ch - nh) * V_ANCHOR[v]) + y,
     };
 }
 
 const CSS = `
 .fc-layer {
-  position: absolute; inset: 0; display: flex; align-items: center;
+  position: absolute; inset: 0; overflow: hidden; display: flex; align-items: center;
   justify-content: center; pointer-events: none; opacity: 0;
   transition: opacity var(--fc-fade, ${DEFAULT_FADE_MS}ms) ease;
 }
@@ -176,6 +226,10 @@ const CSS = `
    its anchor puts it. Absent (every container before offsets existed) leaves the
    box a plain flex item, centered exactly as before. */
 .fc-box.fc-at { position: absolute; }
+/* A member that RE-PLACES itself (its drawn box changed — a band opened)
+   glides there on the card's own 0.45s, rather than jumping while its card
+   tweens. Never on the first placement, which happens before it is shown. */
+.fc-box.fc-glide { transition: left 0.45s cubic-bezier(0.33, 1, 0.68, 1), top 0.45s cubic-bezier(0.33, 1, 0.68, 1); }
 `;
 /*
  * No `will-change: opacity` on the layers, deliberately. It would pin every one
@@ -224,6 +278,49 @@ export function createLayers({
     let zTop = 1;
 
     const specOf = (element) => (element ? registry[element] : null) || null;
+    const warned = new Set();
+
+    function applyGeom(element, box, geom) {
+        if (geom.overflow && !warned.has(element)) {
+            warned.add(element);
+            warn(`"${element}" is larger than this `
+                + `${container.width}×${container.height} container — clipped to it, `
+                + 'at native size.');
+        }
+        if (geom.fill) {
+            box.classList.add('fc-fill');
+            return;
+        }
+        box.style.width = `${geom.width}px`;
+        box.style.height = `${geom.height}px`;
+        if (geom.left !== undefined) {
+            box.classList.add('fc-at');
+            box.style.left = `${geom.left}px`;
+            box.style.top = `${geom.top}px`;
+        } else {
+            box.classList.remove('fc-at');
+            box.style.left = '';
+            box.style.top = '';
+        }
+    }
+
+    /*
+     * Re-place a member by what it draws now (`contentBox`, see `memberBox`).
+     * Run after every update, because a setting or a look can open or close a
+     * band; the first time is before the layer is shown, so it snaps, and every
+     * move after that glides.
+     */
+    function place(entry) {
+        if (typeof entry.mount.contentBox !== 'function') return;
+        let drawn = null;
+        try { drawn = entry.mount.contentBox(); } catch (e) { warn(`"${entry.element}" contentBox:`, e); }
+        const geom = memberBox(entry.spec.size, container, offsets?.[entry.element], drawn);
+        const key = `${geom.left}:${geom.top}`;
+        if (entry.placedAt === key) return;
+        if (entry.placedAt !== undefined) entry.box.classList.add('fc-glide');
+        entry.placedAt = key;
+        applyGeom(entry.element, entry.box, geom);
+    }
 
     function keyOf(element, sel) {
         const spec = specOf(element);
@@ -240,23 +337,7 @@ export function createLayers({
 
         const box = doc.createElement('div');
         box.className = 'fc-box';
-        const geom = memberBox(spec.size, container, offsets?.[element]);
-        if (geom.fill) {
-            box.classList.add('fc-fill');
-            if (geom.overflow) {
-                warn(`"${element}" is ${spec.size[0]}×${spec.size[1]}, larger than this `
-                    + `${container.width}×${container.height} container — filling it instead of `
-                    + 'centering. Resize the container to its largest member.');
-            }
-        } else {
-            box.style.width = `${geom.width}px`;
-            box.style.height = `${geom.height}px`;
-            if (geom.left !== undefined) {
-                box.classList.add('fc-at');
-                box.style.left = `${geom.left}px`;
-                box.style.top = `${geom.top}px`;
-            }
-        }
+        applyGeom(element, box, memberBox(spec.size, container, offsets?.[element]));
         layer.appendChild(box);
         host.appendChild(layer);
 
@@ -344,6 +425,7 @@ export function createLayers({
             warn(`"${element}" failed to update:`, e);
         }
         if (disposed) return false;
+        place(entry);
 
         if (activeKey !== key) {
             const returning = entry.everActive;

@@ -13,7 +13,7 @@
 import { checkObsSources, obsHostSetting } from '../lib/obs-reach';
 import { notifications } from '../lib/notify';
 import { upgradeRetiredCanvas } from '../routes/production/sources/canvas-migrate';
-import { renameForUrl, upgradeRetiredName } from '../routes/production/sources/sourcename';
+import { renameForLook, renameForUrl, upgradeRetiredName } from '../routes/production/sources/sourcename';
 import { useObsStore } from './obs';
 import { inputSettingsFor, isPrshUrl, session } from './obs-session';
 import { useSettingsStore } from './store';
@@ -103,10 +103,48 @@ export function followUrlWithName(inputName, url) {
     const next = renameForUrl(inputName, before, url, {
         boards: Array.isArray(active) && active.length ? active : [1],
         mode: settings?.production?.side_labels,
+        overlays: settings?.overlays,
     });
     if (!next) return;
     session.client?.call('SetInputName', { inputName, newInputName: next })
         .catch(() => { /* name taken, or another console got there first */ });
+}
+
+/*
+ * A LOOK WAS RENAMED — every OBS source wearing it whose name is the one PRSH
+ * gave it for the old look name takes the new one. Only for elements NAMED BY
+ * THEIR LOOK (Info Text, Character Image), where the look's name is the
+ * source's (`renameForLook`). ALL browser inputs, like the other passes: a
+ * source in a scene nobody expanded must not keep the old name. A name the
+ * producer typed in OBS is never touched.
+ */
+export async function renameSourcesForLook(lookId, from, to, gen = session.generation) {
+    if (!session.client || !lookId || !to || from === to) return 0;
+    let inputs;
+    try {
+        ({ inputs } = await session.client.call('GetInputList', { inputKind: 'browser_source' }));
+    } catch {
+        return 0;
+    }
+    const settings = useSettingsStore.getState() || {};
+    const active = settings?.scoreboards?.active;
+    const opts = { boards: Array.isArray(active) && active.length ? active : [1], mode: settings?.production?.side_labels };
+    let moved = 0;
+    for (const { inputName } of inputs || []) {
+        if (gen !== session.generation) return moved;
+        const url = (await inputSettingsFor(inputName, gen))?.url;
+        if (!url || !isPrshUrl(url)) continue;
+        let id = null;
+        try { id = new URL(url).searchParams.get('look'); } catch { /* not a URL */ }
+        if (id !== lookId) continue;
+        const next = renameForLook(inputName, url, from, to, opts);
+        if (!next) continue;
+        try {
+            await session.client.call('SetInputName', { inputName, newInputName: next });
+            moved++;
+        } catch { /* name taken, or another console got there first */ }
+    }
+    return moved;
 }
 
 /*

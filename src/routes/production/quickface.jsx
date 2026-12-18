@@ -5,7 +5,7 @@ import { FEED_OPTION_HOOKS, flattenGroups } from './containers/feed-pickers';
 import { quickFaceFor, settingsTypeOf, sizeOptionFor } from './elements';
 import { useContainerPush } from './containers/feeds';
 import { useMemberScope } from './containers/containers';
-import { isFedPlacement } from './sources/placements';
+import { isFedPlacement, slotOf } from './sources/placements';
 import { boardOfDeskId, useMatchBindableBoards } from './board/boards';
 import { useNextUp } from './match/queue';
 import { takeNextMatch } from '../../context/match';
@@ -47,9 +47,9 @@ const PickableFedQuickFace = memo(function PickableFedQuickFace({ element, useOp
     // scoped member can be pinned from two of them, and a lookup from the
     // element would push both cards into one. The options come from the same
     // board the push lands on, so the card cannot offer a pick it won't send.
-    const { scoreboard } = useMemberScope(element, placement?.slot);
+    const { scoreboard } = useMemberScope(element, slotOf(placement));
     const o = useOptions(element, scoreboard);
-    const { mine, canPush, toggle } = useContainerPush(element, scoreboard, placement?.slot);
+    const { mine, canPush, toggle } = useContainerPush(element, scoreboard, slotOf(placement));
     if (o.empty) return <Text size="xs" className="text-muted-foreground">{o.empty}</Text>;
     return (
         <>
@@ -75,8 +75,8 @@ const PickableFedQuickFace = memo(function PickableFedQuickFace({ element, useOp
 // push it or hand the container back. The only decision is timing. Showing
 // the container itself is the card header's eye (../rail).
 const PushOnlyFedQuickFace = memo(function PushOnlyFedQuickFace({ element, placement }) {
-    const { scoreboard } = useMemberScope(element, placement?.slot);
-    const { mine, canPush, toggle } = useContainerPush(element, scoreboard, placement?.slot);
+    const { scoreboard } = useMemberScope(element, slotOf(placement));
+    const { mine, canPush, toggle } = useContainerPush(element, scoreboard, slotOf(placement));
     return (
         <>
             <Subject placement={placement} />

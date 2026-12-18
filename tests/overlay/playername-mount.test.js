@@ -482,6 +482,14 @@ describe('resolveRoleIcon', () => {
         expect(resolveRoleIcon('tagLeft', { prefixShown: false })).toEqual({ run: 'name', side: 'left' });
         expect(resolveRoleIcon('tagRight', { prefixShown: false })).toEqual({ run: 'name', side: 'right' });
     });
+    it('Mirror Sides gives side 2 the opposite edge and leaves side 1 as set', () => {
+        expect(resolveRoleIcon('nameLeft', { mirror: true, team: 1 })).toEqual({ run: 'name', side: 'left' });
+        expect(resolveRoleIcon('nameLeft', { mirror: true, team: 2 })).toEqual({ run: 'name', side: 'right' });
+        expect(resolveRoleIcon('tagRight', { mirror: true, team: 2 })).toEqual({ run: 'tag', side: 'left' });
+        // Off stays off; without the switch side 2 follows the setting literally.
+        expect(resolveRoleIcon('off', { mirror: true, team: 2 })).toBeNull();
+        expect(resolveRoleIcon('nameLeft', { team: 2 })).toEqual({ run: 'name', side: 'left' });
+    });
 });
 
 describe('playerRole', () => {

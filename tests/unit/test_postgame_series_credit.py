@@ -235,3 +235,19 @@ async def test_recrediting_the_same_game_still_answers_with_its_side():
     assert series(m) == (1, 0)
     assert await Match.award_game(m, "Alice", game_id="G1") == 1
     assert series(m) == (1, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_captured_game_records_its_score_by_side_and_a_flip_carries_it():
+    """The series count says WHO won; a Bo1's schedule row wants the SCORE, so
+    the capture records it on the match (`match.{m}.result`, by side)."""
+    m = await bind(best_of=1)
+
+    capture("G1", 2)
+    PostGame._captured[1]["player"]["1"]["score"] = 3
+    PostGame._captured[1]["player"]["2"]["score"] = 8
+    await PostGame._promote_match(1)
+    assert deep_get(State.state, f"match.{m}.result") == {"1": 3, "2": 8}
+
+    await Match.flip_sides(m)
+    assert deep_get(State.state, f"match.{m}.result") == {"1": 8, "2": 3}

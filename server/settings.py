@@ -246,6 +246,17 @@ class Settings:
             # containers running one canned rule is how a mirrored pair is
             # built, so the container has to be part of the id.
             "automations": {},
+            # LOOK GROUPS — named sets a producer files looks into, so one
+            # event's looks stay out of every other event's pickers:
+            #
+            #   {"name": str, "collection": str | None}
+            #
+            # A look names its group (`overlays.{type}.looks.{id}.group`); an
+            # ungrouped look is offered everywhere. `collection` links the group
+            # to an OBS scene collection, and the console shows that group's
+            # looks while the collection is open. Console-only: overlays never
+            # read it (src/routes/production/stage/look-groups.js).
+            "look_groups": {},
             # Hit-visualizer "spotlight": on Fire, cut to `scene`, play the
             # animation, then cut back to the previous program scene. `holdMs`
             # is extra time held on the landing before returning.

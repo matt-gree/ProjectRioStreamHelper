@@ -37,6 +37,12 @@
  *                     row PITCH (drawn height plus the gap under it).
  *   overflow   <text> "+N MORE", inside `rows` so its y is row-space. `data-h`
  *                     is what it adds to the card when it shows.
+ *   section-template <g>  OPTIONAL. The header drawn above each running order's
+ *                     rows when the board is split by order (Split by Running
+ *                     Order, and two or more orders with something to show).
+ *                     Hidden at opacity 0; `data-h` is its pitch; its
+ *                     `section-title` part takes the order's title. A theme
+ *                     without one draws the board unsplit.
  *
  * Row parts (`data-part`, inside match-template, all optional):
  *   row-bg  rail  label  status  side1-name  plate  plate-text  side2-name
@@ -65,7 +71,12 @@ const DEFAULT_PACKAGE = 'default';
 // The canvas every schedule theme is authored on. The card is centred on it.
 const CANVAS_H = 1080;
 
-export const DEFAULTS = { maxRows: 6, showDecided: false };
+export const DEFAULTS = { maxRows: 6, showDecided: false, splitOrders: true };
+
+// The card never grows past the canvas less this much at each edge. Section
+// headers are what can push it there: ten rows plus three headers is taller
+// than 1080, so rows come off the end (into "+N more") until it fits.
+const CANVAS_MARGIN = 24;
 
 // The rail's three strengths (see the header note) and the dim a played row
 // wears. The dim goes on the row GROUP, once — a group dim plus a per-node dim
@@ -79,6 +90,12 @@ const FALLBACK_SVG = `
   <g data-slot="card" transform="translate(340,314)">
     <rect data-slot="card-bg" data-compact-h="124" x="0" y="0" width="1240" height="452" rx="20"
           style="fill:var(--band,#0b0b12);stroke:var(--border,#1f1f30);stroke-width:1.5"/>
+    <g data-slot="section-template" data-h="48" opacity="0">
+      <text data-part="section-title" data-maxw="1000" x="6" y="30"
+            style="fill:var(--ink,#f5f5f8);font-family:var(--font-display,sans-serif);text-transform:uppercase;fill-opacity:0.85"
+            font-size="20" font-weight="700" letter-spacing="3"></text>
+      <rect x="0" y="38" width="1208" height="1.5" fill="rgba(255,255,255,0.10)"/>
+    </g>
     <text data-slot="title" data-maxw="1020" x="620" y="58" text-anchor="middle"
           style="fill:var(--ink,#f5f5f8);font-family:var(--font-display,sans-serif);text-transform:uppercase"
           font-size="44" font-weight="700" letter-spacing="4"></text>
@@ -173,6 +190,12 @@ const sideName = (m, t) => (
  * The centre plate: the most informative thing this match can say about
  * itself, in one small cell.
  *
+ * A Bo1 that has been played says its RESULT — the game's score (`7–3`), not
+ * the series count: in a Bo1 the series reads 1–0 whatever the game was, which
+ * tells a viewer who won and nothing about how. The score is recorded on the
+ * match by whichever path credited the game (`match.{m}.result`, by side); a
+ * Bo1 credited by hand has none and falls through to the series count.
+ *
  * A series score once there is one (a Bo5 at 2-1 is the fact a viewer wants),
  * the format while there is not (Bo5 tells them what they are in for), and
  * `VS` for a one-off, where "Bo1" would be a word for "nothing to say".
@@ -187,6 +210,12 @@ export function plateFor(m) {
     const series = m?.series || {};
     const w1 = num(series['1'] ?? series[1], 0);
     const w2 = num(series['2'] ?? series[2], 0);
+    if (num((m?.format || {}).bestOf, 1) === 1) {
+        const r = m?.result || {};
+        const r1 = parseInt(r['1'] ?? r[1], 10);
+        const r2 = parseInt(r['2'] ?? r[2], 10);
+        if (Number.isFinite(r1) && Number.isFinite(r2) && (w1 > 0 || w2 > 0)) return `${r1}–${r2}`;
+    }
     if (w1 > 0 || w2 > 0) return `${w1}–${w2}`;
     // "Bo2" is the clinch arithmetic's name for a doubleheader and nobody's
     // word for one, so the label comes from ./match-format, which the console's
@@ -211,7 +240,11 @@ export function plateFor(m) {
  * unfinished rather than as untimed. Only the first row gets it, because that
  * is the only one it is true of.
  */
-export function scheduleRows(state, { maxRows = DEFAULTS.maxRows, showDecided = DEFAULTS.showDecided } = {}) {
+export function scheduleRows(state, {
+    maxRows = DEFAULTS.maxRows,
+    showDecided = DEFAULTS.showDecided,
+    splitOrders = DEFAULTS.splitOrders,
+} = {}) {
     const queue = pick(state, 'schedule.queue', []) || [];
     const matches = pick(state, 'match', {}) || {};
 
@@ -224,20 +257,54 @@ export function scheduleRows(state, { maxRows = DEFAULTS.maxRows, showDecided = 
 
     const kept = known.filter(({ m }) => showDecided || !isDecided(m));
 
+    /*
+     * SPLIT BY RUNNING ORDER. `schedule.queue` is the orders laid end to end
+     * (server/schedule.py), so each order's matches are already one run of it;
+     * all a split adds is a header naming the order above its run. It applies
+     * only while two or more orders have something to show — one order's
+     * header would repeat what the title already says.
+     */
+    const orders = (pick(state, 'schedule.queues', []) || [])
+        .filter((q) => q && Array.isArray(q.matches));
+    const orderOf = new Map();
+    orders.forEach((q, i) => {
+        for (const id of q.matches) if (!orderOf.has(String(id))) orderOf.set(String(id), i);
+    });
+    const orderIn = (id) => (orderOf.has(String(id)) ? orderOf.get(String(id)) : orders.length);
+    const split = !!splitOrders && new Set(kept.map(({ id }) => orderIn(id))).size > 1;
+    // Stable, so a projection that ever drifted from its orders still groups.
+    if (split) kept.sort((a, b) => orderIn(a.id) - orderIn(b.id));
+
     const cap = Math.max(1, num(maxRows, DEFAULTS.maxRows));
     const shown = kept.slice(0, cap);
 
     // The first WAITING row is the one that is up next, and only it: a time
     // already says it better, and a later untimed row is not the next one.
-    let upNextTaken = false;
-    const statusFor = (m, stage) => {
+    // Split, each order has its own next match — a board draws from one order.
+    const upNextTaken = new Set();
+    const statusFor = (m, stage, section) => {
         if (stage === 'done') return 'FINAL';
         if (stage === 'live') return 'LIVE';
         const at = String(m?.scheduledAt || '').trim();
-        if (upNextTaken) return at;
-        upNextTaken = true;
+        if (upNextTaken.has(section)) return at;
+        upNextTaken.add(section);
         return at || 'UP NEXT';
     };
+
+    const sectionOf = (id) => {
+        if (!split) return null;
+        const i = orderIn(id);
+        return orders[i]?.id ?? '∅';
+    };
+    const sections = [];
+    for (const { id } of shown) {
+        const key = sectionOf(id);
+        if (key == null) break;
+        const last = sections[sections.length - 1];
+        if (last?.id === key) { last.count += 1; continue; }
+        const i = orderIn(id);
+        sections.push({ id: key, title: String(orders[i]?.title || '').trim() || `Order ${i + 1}`, count: 1 });
+    }
 
     const rows = shown.map(({ id, m }) => {
         const done = isDecided(m);
@@ -251,12 +318,14 @@ export function scheduleRows(state, { maxRows = DEFAULTS.maxRows, showDecided = 
             side1: sideName(m, 1),
             side2: sideName(m, 2),
             plate: plateFor(m),
-            status: statusFor(m, stage),
+            section: sectionOf(id),
+            status: statusFor(m, stage, sectionOf(id)),
         };
     });
 
     return {
         rows,
+        sections,
         hidden: Math.max(0, kept.length - rows.length),
         queued: queue.length,
         known: known.length,
@@ -347,13 +416,17 @@ export function mountSchedule({ host }) {
         else OverlayBase.clearDesignSettings(SETTINGS_TYPE);
 
         const read = (key, def) => OverlayBase.readSetting(SETTINGS_TYPE, key, def);
-        const result = scheduleRows(state, {
+        const opts = {
             maxRows: read('maxRows', DEFAULTS.maxRows),
             // `settingOn`, not truthiness: PUT /api/v1/settings stores its value
             // as a STRING, so an off written over REST arrives as "false" and
             // would read as on.
             showDecided: OverlayBase.settingOn(read('showDecided', null), DEFAULTS.showDecided),
-        });
+            // A theme with no section header cannot draw a split board.
+            splitOrders: !!engine.slots['section-template']
+                && OverlayBase.settingOn(read('splitOrders', null), DEFAULTS.splitOrders),
+        };
+        let result = scheduleRows(state, opts);
 
         const reason = blankReason(result);
         host.classList.toggle('sch-off', !!reason);
@@ -373,33 +446,57 @@ export function mountSchedule({ host }) {
 
         const pitch = parseFloat(template.getAttribute('data-h')) || 82;
         const overflow = slots['overflow'];
+        const sectionTemplate = slots['section-template'];
+        const sectionPitch = sectionTemplate ? (parseFloat(sectionTemplate.getAttribute('data-h')) || 48) : 0;
+        const overflowH = overflow ? (parseFloat(overflow.getAttribute('data-h')) || 0) : 0;
+        const bg = slots['card-bg'];
+        const compact = bg ? (parseFloat(bg.getAttribute('data-compact-h')) || 124) : 124;
+        const heightOf = (r) => compact + r.rows.length * pitch + r.sections.length * sectionPitch
+            + (r.hidden > 0 ? overflowH : 0);
+        // Headers add height the Rows Shown cap does not count; fold rows into
+        // "+N more" until the card fits the canvas again.
+        while (result.rows.length > 1 && heightOf(result) > CANVAS_H - 2 * CANVAS_MARGIN) {
+            result = scheduleRows(state, { ...opts, maxRows: result.rows.length - 1 });
+        }
 
-        for (const old of [...rowsGroup.querySelectorAll('[data-row]')]) old.remove();
-        result.rows.forEach((row, i) => {
+        for (const old of [...rowsGroup.querySelectorAll('[data-row],[data-section]')]) old.remove();
+        let y = 0;
+        let section = null;
+        result.rows.forEach((row) => {
+            if (row.section != null && row.section !== section && sectionTemplate) {
+                section = row.section;
+                const head = sectionTemplate.cloneNode(true);
+                head.removeAttribute('data-slot');
+                head.setAttribute('data-section', String(section));
+                head.setAttribute('opacity', '1');
+                head.setAttribute('transform', `translate(0,${y})`);
+                rowsGroup.appendChild(head);
+                const title = head.querySelector('[data-part="section-title"]');
+                if (title) {
+                    title.textContent = result.sections.find(sx => sx.id === section)?.title ?? '';
+                    fitText(title);
+                }
+                y += sectionPitch;
+            }
             const clone = template.cloneNode(true);
             clone.removeAttribute('data-slot');
             clone.setAttribute('data-row', String(row.id));
-            clone.setAttribute('transform', `translate(0,${i * pitch})`);
+            clone.setAttribute('transform', `translate(0,${y})`);
             rowsGroup.appendChild(clone);
             bindRow(clone, row);
+            y += pitch;
         });
 
-        let extra = 0;
         if (overflow) {
             const show = result.hidden > 0;
             overflow.textContent = show
                 ? `+${result.hidden} MORE ${result.hidden === 1 ? 'MATCH' : 'MATCHES'}`
                 : '';
             overflow.setAttribute('opacity', show ? '1' : '0');
-            if (show) {
-                overflow.setAttribute('y', String(result.rows.length * pitch + 30));
-                extra = parseFloat(overflow.getAttribute('data-h')) || 0;
-            }
+            if (show) overflow.setAttribute('y', String(y + 30));
         }
 
-        const bg = slots['card-bg'];
-        const compact = bg ? (parseFloat(bg.getAttribute('data-compact-h')) || 124) : 124;
-        const height = compact + result.rows.length * pitch + extra;
+        const height = heightOf(result);
         if (bg) bg.setAttribute('height', String(height));
         placeCard(slots['card'], height);
 

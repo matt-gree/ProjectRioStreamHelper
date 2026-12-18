@@ -1,6 +1,7 @@
-import { ELEMENTS, readsBoard } from '../elements';
+import { ELEMENTS, NAMED_BY_LOOK, readsBoard, settingsTypeOf } from '../elements';
 import { variantLabelFor, variantOf } from './instances';
 import { boardOfUrl } from '../../../lib/obs-binding';
+import { lookOfUrl } from '../../../../public/layout/lib/looks.js';
 
 /*
  * WHAT PRSH CALLS AN OBS SOURCE — one function, derived from the URL.
@@ -29,8 +30,10 @@ export const withBoard = (base, board, boards) =>
 const elementOfUrl = (url) => ELEMENTS.find(el => el.match(url || '')) ?? null;
 
 // The name without its board: the element plus what makes this variant different
-// (size, side), in the producer's side vocabulary.
-function baseName(element, variant, mode) {
+// (size, side), in the producer's side vocabulary — or, for an element NAMED BY
+// ITS LOOK, the look's name, which is what that source is.
+function baseName(element, variant, mode, lookName = null) {
+    if (lookName && NAMED_BY_LOOK.has(element.id)) return lookName;
     const label = variantLabelFor(element, variant, mode);
     return label ? `${element.name} — ${label}` : element.name;
 }
@@ -40,16 +43,26 @@ function baseName(element, variant, mode) {
  * named only on a multi-board rig — on one board it would be a "1" that means
  * nothing — and only for an overlay that reads one.
  */
-export function sourceNameFor({ element, variant = '', board = null, boards = [1], mode }) {
+export function sourceNameFor({ element, variant = '', board = null, boards = [1], mode, lookName = null }) {
     if (!element) return 'PRSH Overlay';
-    const base = baseName(element, variant, mode);
+    const base = baseName(element, variant, mode, lookName);
     return readsBoard(element) && board != null && boards.length > 1
         ? `${base}${boardSuffix(board)}`
         : base;
 }
 
+// The name of the look `url` wears, from `overlays` (the Settings `overlays`
+// tree), for an element named by its look; null otherwise.
+export function lookNameForUrl(url, overlays) {
+    const element = elementOfUrl(url);
+    const id = element && NAMED_BY_LOOK.has(element.id) ? lookOfUrl(url) : null;
+    if (!id) return null;
+    const name = overlays?.[settingsTypeOf(element)]?.looks?.[id]?.name;
+    return typeof name === 'string' && name.trim() ? name.trim() : null;
+}
+
 // The same, straight off a URL. Null for a URL no element answers to.
-export function sourceNameForUrl(url, { boards = [1], mode } = {}) {
+export function sourceNameForUrl(url, { boards = [1], mode, lookName = null } = {}) {
     const element = elementOfUrl(url);
     if (!element) return null;
     return sourceNameFor({
@@ -58,6 +71,7 @@ export function sourceNameForUrl(url, { boards = [1], mode } = {}) {
         board: readsBoard(element) ? (boardOfUrl(url) ?? 1) : null,
         boards,
         mode,
+        lookName,
     });
 }
 
@@ -87,7 +101,7 @@ function retiredNames(url, element, mode) {
  * forms — which is what lets a source added before this upgrade follow a
  * switch too.
  */
-function namesPrshGives(url, mode) {
+function namesPrshGives(url, mode, lookName = null) {
     const element = elementOfUrl(url);
     if (!element) return [];
     const variant = variantOf(url);
@@ -95,6 +109,12 @@ function namesPrshGives(url, mode) {
     const base = baseName(element, variant, mode);
     const out = [base, ...retiredNames(url, element, mode)];
     if (board != null) out.push(`${base}${boardSuffix(board)}`);
+    // A look-named source answers to its look's name, with and without the board.
+    const named = lookName ? baseName(element, variant, mode, lookName) : null;
+    if (named && named !== base) {
+        out.push(named);
+        if (board != null) out.push(`${named}${boardSuffix(board)}`);
+    }
     return out;
 }
 
@@ -119,9 +139,23 @@ export function upgradeRetiredName(name, url, { boards = [1], mode } = {}) {
  * or null to leave it alone. Only a name PRSH gave it for `from` is replaced;
  * anything else is the producer's.
  */
-export function renameForUrl(name, from, to, { boards = [1], mode } = {}) {
+export function renameForUrl(name, from, to, { boards = [1], mode, overlays = null } = {}) {
     if (!name || !from || !to || from === to) return null;
-    if (!namesPrshGives(from, mode).includes(name)) return null;
-    const next = sourceNameForUrl(to, { boards, mode });
+    if (!namesPrshGives(from, mode, lookNameForUrl(from, overlays)).includes(name)) return null;
+    const next = sourceNameForUrl(to, { boards, mode, lookName: lookNameForUrl(to, overlays) });
+    return next && next !== name ? next : null;
+}
+
+/*
+ * The name a look-named source should carry after its LOOK was renamed from
+ * `from` to `to` — or null to leave it alone. Same rule as a URL change: only
+ * a name PRSH gave it (the old look name, with or without the board) moves;
+ * a name the producer typed in OBS is theirs.
+ */
+export function renameForLook(name, url, from, to, { boards = [1], mode } = {}) {
+    const element = elementOfUrl(url);
+    if (!name || !element || !NAMED_BY_LOOK.has(element.id) || !to || from === to) return null;
+    if (!from || !namesPrshGives(url, mode, from).includes(name)) return null;
+    const next = sourceNameForUrl(url, { boards, mode, lookName: to });
     return next && next !== name ? next : null;
 }
