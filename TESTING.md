@@ -12,7 +12,8 @@ npm run vite:lint                    # ESLint, --max-warnings 0
 ```
 
 Both suites run in CI ([`.github/workflows/test.yml`](.github/workflows/test.yml))
-on every PR and on pushes to `main` / `2.0.0`, and **both must stay green**.
+on every PR and on pushes to `main` and every version-named release branch
+(`2.1.0`, …), and **both must stay green**.
 
 > History: this file began (July 2026) as a phased rollout plan for an app with
 > no tests. Every phase shipped; the plan is retired and this is the suite as it

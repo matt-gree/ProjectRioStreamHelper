@@ -7,7 +7,7 @@ A web-based tournament stream overlay manager for **Mario Superstar Baseball (MS
 **Server:** `server/` — FastAPI + SocketIO on configurable port (default 5260).
 **Frontend:** `src/` — React SPA served by FastAPI in production, Vite dev server in development.
 **Builds:** PyInstaller (`PRSH.spec`) → standalone macOS `.app` / Windows `.exe`; Inno Setup (`installer/PRSH.iss`) → Windows installer.
-**Submodules:** `server/rio/pyrio` (pyrio 1.0, imported as `pyrio`: MSB data, stat/HUD files, the Rio web client, the hit sim), `gc-overlay/` (controller overlay), `rio-visualizer/` (the hit renderer's web assets and stadium payloads).
+**Submodules:** `server/rio/pyrio` (pyrio 1.1, imported as `pyrio`: MSB data, stat/HUD files, the Rio web client, the hit sim), `gc-overlay/` (controller overlay), `rio-visualizer/` (the hit renderer's web assets and stadium payloads).
 
 See [README.md](README.md) for end-user docs and [TESTING.md](TESTING.md) for the test-suite design.
 
@@ -23,7 +23,7 @@ npm run dev                        # Vite (5173) + FastAPI (5260) together
 
 - `python main.py` from a source checkout runs the server **headless** (tray/Tk UI is gated on frozen builds, not dev mode). ⚠️ With no overrides it uses the real `./user_data/` — for verification, boot an **isolated instance** via `PRSH_USER_DATA_DIR` + `PRSH_PORT` + `PRSH_NO_BROWSER` + `PRSH_HUD_FILE`, and drive the HUD pipeline with `scripts/replay-hud.py` (see the `run-and-verify` skill).
 - Layout HTML and `public/layout/lib/*.js` are static — no build step, and **PRSH now serves them `Cache-Control: no-cache`** (`server/http_cache.py`), so an ordinary reload picks up an edit. A hard refresh is still the fastest way past a cache poisoned *before* that shipped.
-- CI (`.github/workflows/test.yml`) runs both suites on PRs and pushes to `main`/`2.0.0`.
+- CI (`.github/workflows/test.yml`) runs both suites on PRs and pushes to `main` and every version-named release branch (`2.1.0`, …).
 - **Deep-dive skills** in `.claude/skills/` — this file is the map; the skills hold the depth. Load the matching one before working in its area: `state-keys-and-projectors` (State contract, namespaces, projector pattern), `match-binding-lifecycle` (fixtures, bindings, side cascade, game end, start.gg), `overlay-authoring` (layouts, mounts, themes, OBS behavior), `design-package-authoring` (theme SVG packages, converting designer exports), `production-console-contract` (Production rack/stage/rail + element contract), `controller-overlay` (gc-overlay subprocess + per-side follow), `run-and-verify` (tests, booting, smoke recipes).
 
 ---
