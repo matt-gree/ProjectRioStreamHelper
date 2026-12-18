@@ -802,3 +802,20 @@ async def test_an_install_that_removed_board_1_gets_it_back(isolate_user_data):
     assert sb["active"] == [1, 2, 3]
     assert sb["binding"]["1"]["playback"]["mode"] == "single"
     assert sb["binding"]["2"]["playback"]["mode"] == "rotate"
+
+
+async def test_look_groups_carry_their_schema_so_a_later_release_can_migrate_them(isolate_user_data):
+    """Look groups shipped provisional in 2.1. An install's settings must say
+    which shape they are in, and keep its groups and filed looks through a load,
+    so the migration that reshapes them has something to gate on."""
+    from server.settings_migrations import LOOK_GROUPS_SCHEMA
+
+    _write_settings(isolate_user_data, {
+        "production": {"look_groups": {"g1": {"name": "Season 4", "collection": "NNL"}}},
+        "overlays": {"statsbar": {"looks": {"lk1": {"name": "Tight", "values": {}, "group": "g1"}}}},
+    })
+    await Settings.Load()
+    production = Settings.settings["production"]
+    assert production["look_groups_schema"] == LOOK_GROUPS_SCHEMA == 1
+    assert production["look_groups"]["g1"] == {"name": "Season 4", "collection": "NNL"}
+    assert Settings.settings["overlays"]["statsbar"]["looks"]["lk1"]["group"] == "g1"

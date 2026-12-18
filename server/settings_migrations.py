@@ -828,6 +828,30 @@ def _retired(settings: dict, loaded: dict | None) -> bool:
     return _drop_retired(settings)
 
 
+# ── LOOK GROUPS ARE PROVISIONAL (schema 1, shipped in 2.1) ──
+#
+# They are expected to change shape, so this is the census a migration needs.
+# Everything a producer authored about looks and their groups lives in Settings
+# (nothing in State, nothing on air reads a group):
+#
+#   production.look_groups.{gid}            = {name, collection: str | None}
+#   production.look_groups_schema           = 1 (this shape; absent also means 1)
+#   overlays.{type}.looks.{id}              = {name, values, group?: gid}
+#   production.container_defs.{cid}.looks.{member}        = look id (side 1)
+#   production.container_defs.{cid}.side2.looks.{member}  = look id (side 2)
+#
+# Two references live OUTSIDE settings and cannot be migrated here, so a change
+# must keep them answerable: an OBS source's URL wears a look as `?look={id}`
+# (keep look ids stable, or map old ids), and the browser-local picker choice
+# `prsh.ui.production.lookGroup` names a gid (a stale one already resolves to
+# "follow", so removing groups is safe for it).
+#
+# To change the shape: add `_look_groups_v2` gated on
+# `production.get("look_groups_schema", 1) < 2`, rewrite the keys above, set the
+# marker to 2 in the same function, and append it to MIGRATIONS.
+LOOK_GROUPS_SCHEMA = 1
+
+
 MIGRATIONS = (
     _server_host_to_allow_lan,
     _stats_to_statsbar,

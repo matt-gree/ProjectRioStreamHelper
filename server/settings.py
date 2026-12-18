@@ -257,6 +257,10 @@ class Settings:
             # looks while the collection is open. Console-only: overlays never
             # read it (src/routes/production/stage/look-groups.js).
             "look_groups": {},
+            # The SHAPE of look groups, so a later release can migrate them —
+            # they shipped in 2.1 knowingly provisional. Every place they live is
+            # listed above LOOK_GROUPS_SCHEMA in server/settings_migrations.py.
+            "look_groups_schema": 1,
             # Hit-visualizer "spotlight": on Fire, cut to `scene`, play the
             # animation, then cut back to the previous program scene. `holdMs`
             # is extra time held on the landing before returning.
