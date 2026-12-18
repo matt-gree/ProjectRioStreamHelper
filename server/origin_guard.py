@@ -40,7 +40,7 @@ from urllib.parse import parse_qs
 from loguru import logger
 
 from server.lan_access import UNLOCK_PATH, LanAccess, cookie_header, pin_page, request_key
-from server.network import MACHINE_NAMES, Network
+from server.network import Network, is_machine_name
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -72,8 +72,9 @@ def host_allowed(host_header: str) -> bool:
         return True  # HTTP/1.0 with no Host: nothing a browser sends
     if _is_ip(host) or host == "localhost" or host.endswith(".localhost"):
         return True
-    # This machine by name, with or without a local suffix (.local, .lan, .home).
-    return host in MACHINE_NAMES or host.split(".")[0] in MACHINE_NAMES
+    # This machine by name, bare or with a local suffix (.local, .lan, .home) —
+    # never with any other domain after it, which a rebinding page can own.
+    return is_machine_name(host)
 
 
 def origin_allowed(origin: str | None, host_header: str, method: str) -> bool:

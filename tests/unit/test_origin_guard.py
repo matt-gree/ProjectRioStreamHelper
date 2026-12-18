@@ -11,6 +11,7 @@ from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from server import network
 from server import origin_guard as og
 from server.origin_guard import OriginGuard, host_allowed, origin_allowed
 
@@ -108,8 +109,16 @@ def test_the_names_a_producer_uses_are_allowed(host):
 
 
 def test_this_machines_own_name_is_allowed_with_a_local_suffix(monkeypatch):
-    monkeypatch.setattr(og, "MACHINE_NAMES", {"gaming-pc"})
-    for host in ("gaming-pc:5260", "gaming-pc.local:5260", "Gaming-PC.lan"):
+    monkeypatch.setattr(network, "MACHINE_NAMES", {"gaming-pc"})
+    for host in ("gaming-pc:5260", "gaming-pc.local:5260", "Gaming-PC.lan", "gaming-pc.home.arpa"):
         assert host_allowed(host)
     assert not host_allowed("gaming-pc-not.example")
     assert not host_allowed("evil.example")
+
+
+def test_a_domain_that_only_starts_with_this_machines_name_is_refused(monkeypatch):
+    # DNS rebinding: the attacker's own domain, re-pointed at 127.0.0.1, whose
+    # first label happens to be this machine's name.
+    monkeypatch.setattr(network, "MACHINE_NAMES", {"gaming-pc"})
+    for host in ("gaming-pc.attacker.test", "gaming-pc.local.attacker.test:5260", "gaming-pc.lan.evil.example"):
+        assert not host_allowed(host)

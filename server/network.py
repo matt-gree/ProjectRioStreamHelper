@@ -88,6 +88,22 @@ def _names() -> set[str]:
 
 MACHINE_NAMES = _names()
 
+# The suffixes a home or venue network puts after a bare machine name. Only
+# these: matching on the first label alone accepted any domain that STARTS with
+# this machine's name ("gaming-pc.attacker.test"), which is exactly the name a
+# DNS-rebinding page would use to reach PRSH as same-origin.
+LOCAL_SUFFIXES = ("local", "lan", "home", "home.arpa", "localdomain")
+
+
+def is_machine_name(host: str) -> bool:
+    """True if `host` is this machine by name: its own hostname or FQDN, or the
+    bare name plus a local suffix (.local, .lan, .home)."""
+    host = (host or "").lower().rstrip(".")
+    if host in MACHINE_NAMES:
+        return True
+    name, _, suffix = host.partition(".")
+    return name in MACHINE_NAMES and suffix in LOCAL_SUFFIXES
+
 
 def is_self(host: str) -> bool | None:
     """True if `host` names this machine, False if another, None for a
@@ -102,7 +118,7 @@ def is_self(host: str) -> bool | None:
     try:
         ipaddress.ip_address(host)
     except ValueError:
-        return True if (host in MACHINE_NAMES or host.split(".")[0] in MACHINE_NAMES) else None
+        return True if is_machine_name(host) else None
     return _route_source(host) == host
 
 
