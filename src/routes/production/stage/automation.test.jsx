@@ -86,7 +86,19 @@ describe('the rule list', () => {
         expect(stored().r1).toMatchObject({ member: 'postgamevs', subject: 'scope' });
     });
 
-    it('sets the Otherwise member, nothing included', () => {
+    it('drops the side when the event changes to one that has none', () => {
+        useSettingsStore.setState(st => {
+            st.production.automations.r1.by = '1';
+            return st;
+        });
+        ui();
+        fireEvent.click(screen.getByRole('button', { name: 'a new batter steps up' }));
+        fireEvent.click(screen.getByRole('option', { name: 'a star hit or pitch' }));
+        // "by side 1" is hidden for a star, and a star has no side to match it.
+        expect(stored().r1).toMatchObject({ event: 'star', by: 'any' });
+    });
+
+        it('sets the Otherwise member, nothing included', () => {
         ui();
         const otherwise = screen.getByText('Otherwise').parentElement;
         fireEvent.click(within(otherwise).getByRole('button', { name: 'Stat Card' }));

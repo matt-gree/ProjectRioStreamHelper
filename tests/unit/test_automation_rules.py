@@ -270,6 +270,17 @@ async def test_a_star_play(card, set_setting):
     assert reason() == RULE
 
 
+async def test_a_side_left_on_an_unsided_event_does_not_stop_it(card, set_setting):
+    # A rule switched from "a hit by side 1" to "a star" keeps by=1 in settings,
+    # and the console no longer shows it. A star has no side, so that filter
+    # would match nothing: the rule must still fire.
+    rules(set_setting, when(event="star", by="1"))
+    await Automations.Start()
+    await hud(play=play(1, "Out"))
+    await hud(play=play(2, "Out", star=True))
+    assert reason() == RULE
+
+
 async def test_taking_the_lead_is_a_lead_change_and_a_tie_is_not(card, set_setting):
     rules(set_setting, when(event="lead_change", subject="event", member="roster", until="manual"))
     await Automations.Start()

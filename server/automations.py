@@ -485,6 +485,12 @@ def normalize_rule(rid: str, entry, defs: dict, team: int | None = None) -> Rule
     if kind != "when" or entry.get("event") not in EVENTS:
         return None
     by = str(entry.get("by") or "any")
+    if EVENTS[entry["event"]].actor is None:
+        # A moment with no side of its own (a star, a half ending) cannot be
+        # filtered by one, and the console hides the "by" word for it — so a
+        # side left over from the rule's previous event would make it never
+        # fire, with nothing on screen saying why.
+        by = "any"
     once = entry.get("once") or "always"
     conditions = _conditions_of(entry.get("conditions"))
     if by not in BY or once not in ONCE or conditions is None:

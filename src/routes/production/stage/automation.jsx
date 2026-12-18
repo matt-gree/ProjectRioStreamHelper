@@ -157,7 +157,10 @@ const RuleRow = memo(function RuleRow({ rule, def, first, last, actions }) {
     };
     const setEvent = (event) => {
         const sided = !!EVENTS[event]?.sided;
-        set({ event, ...(rule.subject === 'event' && !sided ? { subject: 'scope' } : {}) });
+        // An event with no side hides its "by" word, so a side carried over from
+        // the previous event must go with it or the rule never fires.
+        set({ event, ...(!sided ? { by: 'any' } : {}),
+            ...(rule.subject === 'event' && !sided ? { subject: 'scope' } : {}) });
     };
 
     return (

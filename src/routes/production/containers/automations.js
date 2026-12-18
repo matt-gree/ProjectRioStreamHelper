@@ -99,7 +99,9 @@ function normalizeRule(id, raw) {
     if (!raw || typeof raw !== 'object' || !raw.container || !raw.member) return null;
     const kind = raw.kind === 'while' ? 'while' : raw.kind === 'when' ? 'when' : null;
     if (!kind) return null;
-    const until = typeof raw.until === 'number' ? raw.until : (raw.until ?? 8);
+    // A rule with no `until` runs for the engine's DEFAULT_DWELL (server/automations.py),
+    // so the console must say 7, not the 8 a NEW rule is created with.
+    const until = typeof raw.until === 'number' ? raw.until : (raw.until ?? 7);
     return {
         id,
         kind,

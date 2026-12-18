@@ -6,6 +6,7 @@ migration is a function here and an entry in `MIGRATIONS` — never a block
 inside `Load`.
 """
 import copy
+import math
 
 # ── The Event Header's two bands are ORDERED FIELD LISTS ──
 #
@@ -269,6 +270,8 @@ def _upgrade_automation_rules(production: dict) -> bool:
         try:
             dwell = float(rule.get("dwell") or 7)
         except (TypeError, ValueError):
+            dwell = 7.0
+        if not math.isfinite(dwell) or dwell <= 0:
             dwell = 7.0
         rules[rid] = {
             "kind": "when",
