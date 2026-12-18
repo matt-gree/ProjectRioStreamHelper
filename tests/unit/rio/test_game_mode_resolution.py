@@ -272,6 +272,47 @@ async def test_a_new_game_hands_a_picked_board_back_to_the_feed(monkeypatch):
     assert Settings.Get("scoreboards.binding.1.stats_tag_manual") is False
 
 
+
+async def test_a_retry_hands_back_the_last_games_pick(monkeypatch):
+    """Cold start: the new-game frame could not name the mode, so the last
+    game's pick still stood. The retry that names it finishes that frame's job."""
+    from server.rio.provider import RioGameDataProvider as P
+    from server.settings import Settings
+
+    async def fast(_id, timeout=None):
+        return "S14 Superstars Off"
+    monkeypatch.setattr(P, "_hud_targets", [1])
+    monkeypatch.setattr(stats_api, "resolve_tag_set_name", fast)
+    monkeypatch.setattr(stats_api, "modes_ready", lambda: True)
+    await Settings.Set("scoreboards.binding.1.stats_tag", "NNL Season 4")
+    await Settings.Set("scoreboards.binding.1.stats_tag_manual", True)
+    monkeypatch.setattr(P, "_picks_at_new_game", {1: (True, "NNL Season 4")})
+
+    await P._apply_hud_game_mode({"tag_set": 7}, budget=0, new_game=True, retry=True)
+    assert Settings.Get("scoreboards.binding.1.stats_tag") == "S14 Superstars Off"
+    assert Settings.Get("scoreboards.binding.1.stats_tag_manual") is False
+
+
+async def test_a_retry_keeps_a_pick_made_while_the_modes_loaded(monkeypatch):
+    """The producer picked a mode between the new-game frame and the modes
+    arriving. That pick is this game's, and a pick lasts for its game."""
+    from server.rio.provider import RioGameDataProvider as P
+    from server.settings import Settings
+
+    async def fast(_id, timeout=None):
+        return "S14 Superstars Off"
+    monkeypatch.setattr(P, "_hud_targets", [1])
+    monkeypatch.setattr(stats_api, "resolve_tag_set_name", fast)
+    monkeypatch.setattr(stats_api, "modes_ready", lambda: True)
+    monkeypatch.setattr(P, "_picks_at_new_game", {1: (False, None)})
+    await Settings.Set("scoreboards.binding.1.stats_tag", "NNL Season 4")
+    await Settings.Set("scoreboards.binding.1.stats_tag_manual", True)
+
+    await P._apply_hud_game_mode({"tag_set": 7}, budget=0, new_game=True, retry=True)
+    assert Settings.Get("scoreboards.binding.1.stats_tag") == "NNL Season 4"
+    assert Settings.Get("scoreboards.binding.1.stats_tag_manual") is True
+
+
 # --- launch-time ordering -------------------------------------------------
 
 async def test_prime_caches_publishes_modes_before_the_slow_rebuild(monkeypatch):

@@ -196,6 +196,10 @@ class RioGameDataProvider:
     # mode list had not arrived yet (cold start). Makes the next frame try
     # again; see _apply_hud_game_mode.
     _game_mode_unresolved: bool = False
+    # Each HUD board's (stats_tag_manual, stats_tag) as the new-game frame found
+    # it. The retries that finish that frame's job may retire a pick only while it
+    # is still THIS one — the last game's. A pick made since is this game's own.
+    _picks_at_new_game: dict = {}
     # One-shot: look the game mode up again on the next frame even though it is
     # not a new game. Set by an explicit re-read (ReloadHudPath) — the mode is
     # only resolved on a NEW game, so Clear game (which blanks the mode with the
@@ -841,6 +845,7 @@ class RioGameDataProvider:
             # A fresh HUD game reverts every manual name override back to the
             # HUD value (the override is scoped to a single game).
             await cls._clear_name_overrides()
+            cls._picks_at_new_game = {sb: cls._pick_of(sb) for sb in cls._hud_targets}
             await cls._apply_hud_game_mode(game_json, new_game=True)
         elif resync:
             # An explicit re-read of the same game (see _game_mode_resync). A
@@ -856,7 +861,7 @@ class RioGameDataProvider:
             # again on every following frame is a stall per frame for as long as
             # Project Rio is unreachable. The shared in-flight fetch keeps
             # running; a later frame finds its answer in the cache.
-            await cls._apply_hud_game_mode(game_json, budget=0, new_game=True)
+            await cls._apply_hud_game_mode(game_json, budget=0, new_game=True, retry=True)
 
         for sb in cls._hud_targets:
             if is_new_game:
@@ -918,8 +923,13 @@ class RioGameDataProvider:
         await State.Save()
 
     @classmethod
+    def _pick_of(cls, sb: int) -> tuple:
+        from server.bindings import stats_tag_is_manual
+        return (stats_tag_is_manual(sb), Settings.Get(f"scoreboards.binding.{sb}.stats_tag", None))
+
+    @classmethod
     async def _apply_hud_game_mode(cls, game_json: dict, budget: float | None = None,
-                                   new_game: bool = False):
+                                   new_game: bool = False, retry: bool = False):
         """Set each HUD-target scoreboard's game-mode tag from the HUD tag set.
 
         Resolves the HUD game's TagSetID to its game-mode name and writes it to
@@ -931,6 +941,11 @@ class RioGameDataProvider:
         and what makes a DEFINITE "no mode" clear the last game's tag: an
         unranked game after an NNL one used to keep the NNL tag, its stats and its
         league logo. "We never got to look" (modes not loaded) still says nothing.
+
+        ``retry``: a later frame finishing the new-game frame's job once the modes
+        load. It retires only a pick that is still the one the new-game frame
+        found (`_picks_at_new_game`); a mode the producer picked while the list
+        was loading is this game's pick and stands, as any pick does.
         """
         from server.rio import stats_api  # local import avoids cycle at module load
 
@@ -952,14 +967,20 @@ class RioGameDataProvider:
             if new_game and not cls._game_mode_unresolved:
                 # A final answer of "no mode": the last game's must not stand in.
                 for sb in cls._hud_targets:
-                    await sync_stats_tag(sb, "")
+                    if cls._finishes_new_game(sb, retry):
+                        await sync_stats_tag(sb, "")
             return
         cls._game_mode_unresolved = False
         for sb in cls._hud_targets:
             # Skips a board whose mode the producer picked (server/bindings.py
             # sync_stats_tag) — an override sticks against the feed for the rest
             # of its game, like a name override, and the console says so.
-            await sync_stats_tag(sb, name, new_game=new_game)
+            await sync_stats_tag(sb, name, new_game=new_game and cls._finishes_new_game(sb, retry))
+
+    @classmethod
+    def _finishes_new_game(cls, sb: int, retry: bool) -> bool:
+        """Whether this write may still act as the new-game frame on board ``sb``."""
+        return not retry or cls._picks_at_new_game.get(sb) == cls._pick_of(sb)
 
     @classmethod
     def _is_new_game(cls, current_inning: int, game_id=None) -> bool:
