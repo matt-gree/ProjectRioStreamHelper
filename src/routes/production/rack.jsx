@@ -16,7 +16,7 @@ import { cn } from '../../lib/utils';
 import { usePersistentState } from '../../hooks/usePersistentState';
 import { ELEMENTS, isPinnable } from './elements';
 import {
-    folderRuns, isFedPlacement, placementTarget, stretchOfPlacement, togglePin as togglePinIn, useConsoleOffline,
+    folderRuns, isFedPlacement, placementTarget, slotOf, stretchOfPlacement, togglePin as togglePinIn, useConsoleOffline,
     useConsolePlacements, useConsoleScenes, usePlacementLabel,
 } from './sources/placements';
 import { GameStageChip, StateChip, chipFor } from './kit';
@@ -186,9 +186,9 @@ export const EyeAction = memo(function EyeAction({ placement, namesScene = false
  * which reads `placement.mine`, disagreed with its own radio.
  */
 const FeedAction = memo(function FeedAction({ placement }) {
-    const { scoreboard } = useMemberScope(placement.element, placement.slot);
+    const { scoreboard } = useMemberScope(placement.element, slotOf(placement));
     const { mine, staged, canPush, toggle } =
-        useContainerPush(placement.element, scoreboard, placement.slot);
+        useContainerPush(placement.element, scoreboard, slotOf(placement));
     const Icon = mine ? CircleDot : Circle;
     const disabled = !mine && !canPush;
     return (

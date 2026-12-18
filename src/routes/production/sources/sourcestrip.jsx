@@ -10,12 +10,14 @@ import { IconToggle } from '../kit';
 import {
     absoluteOverlayUrl, instanceUrl, placementDims, setSourceVisibility, useDisplayedEnabled,
 } from '../board/bindings';
-import { sourceNameFor } from './sourcename';
-import { useSideLabels } from '../sides';
+import { lookNameForUrl, sourceNameFor } from './sourcename';
+import { useSettingsStore } from '../../../context/store';
+import { sideLabel, useSideLabels } from '../sides';
 import { useActiveBoards } from '../board/boards';
 import { useContainerPush } from '../containers/feeds';
 import { useContainerOf, useMemberScope, useSharedContainers } from '../containers/containers';
-import { isFedPlacement } from './placements';
+import { isFedPlacement, slotOf } from './placements';
+import { sideOfVariant } from './instances';
 import { StagedDot } from '../controls';
 import { useCopyableUrl } from '../../../lib/obs-reach';
 
@@ -87,7 +89,7 @@ function useBindTarget(element, board, placement) {
         // (./sourcename), so Bind and the Add picker agree.
         const dims = placementDims({ element, variant });
         return {
-            inputName: sourceNameFor({ element, variant, board, boards, mode }),
+            inputName: sourceNameFor({ element, variant, board, boards, mode, lookName: lookNameForUrl(instanceUrl(element, board, variant), useSettingsStore.getState().overlays) }),
             url: instanceUrl(element, board, variant),
             width: dims.width,
             height: dims.height,
@@ -98,9 +100,11 @@ function useBindTarget(element, board, placement) {
     // what makes a mirrored pair buildable), so asking `useContainerOf` here is
     // a coin flip between the two sides.
     const entry = containers.find(c => c.id === (placement?.slot ?? container));
+    // A per-side container's slot binds ITS side's source.
+    const side = entry?.perSide ? (sideOfVariant(variant) ?? 1) : null;
     return {
-        inputName: entry?.name || element.name,
-        url: entry?.url || element.url,
+        inputName: entry ? (side ? `${entry.name} ${sideLabel(side, mode)}` : entry.name) : element.name,
+        url: entry ? `${entry.url}${side ? `&team=${side}` : ''}` : element.url,
         width: entry?.width || element.width,
         height: entry?.height || element.height,
     };
@@ -299,7 +303,7 @@ export const SourceStrip = memo(function SourceStrip({ element, board, placement
             {placement?.item
                 ? <AirSlot binding={placement} />
                 : <BindSlot element={element} board={board} placement={placement} />}
-            {isFedPlacement(placement) && <PushSlot element={element} container={placement.slot} />}
+            {isFedPlacement(placement) && <PushSlot element={element} container={slotOf(placement)} />}
         </div>
     );
 });

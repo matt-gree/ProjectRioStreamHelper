@@ -454,3 +454,80 @@ async def test_hooks_do_not_reenter_on_the_engines_own_writes(rule):
     await asyncio.sleep(0)
     assert not Automations.is_manual(CONTAINER)
     assert _reason() == RESTING
+
+
+# ── per-side containers ─────────────────────────────────────────────────────
+#
+# One definition run as two instances, side 1 and side 2 — each with its own
+# feed, reason and hold, the rule expanded once per side.
+
+
+@pytest.fixture
+def paired(set_setting):
+    set_setting("production.container_defs", {
+        CONTAINER: {
+            "name": "Stats", "width": 452, "height": 240,
+            "members": ["roster", "statsbar"], "resting": "roster",
+            "scope": {"scoreboard": 1, "team": 1}, "perSide": True,
+        },
+    })
+    set_setting("production.automations", {
+        "batter-card": {
+            "enabled": True, "container": CONTAINER,
+            "kind": "when", "event": "batter_up", "member": "statsbar", "until": 7,
+        },
+    })
+
+
+def _side(t, key=FEED_KEY):
+    return deep_get(State.state, f"{key}.{CONTAINER}~{t}")
+
+
+async def test_a_per_side_container_rests_each_side_on_its_own_side(paired):
+    await Automations.Start()
+    await _hud(_game(batter="Mario"))
+    assert _side(1) == {"element": "roster", "scoreboard": 1, "team": 1}
+    assert _side(2) == {"element": "roster", "scoreboard": 1, "team": 2}
+    assert _side(1, REASON_KEY) == RESTING and _side(2, REASON_KEY) == RESTING
+    # No plain-id feed: the container exists only as its two instances.
+    assert _feed() is None
+
+
+async def test_one_rule_fires_on_each_side_with_that_sides_content(paired):
+    """Top half, home=2: side 1 bats (the batter's line), side 2 fields (its
+    pitcher's) — one rule, written once, read per side."""
+    await Automations.Start()
+    await _hud(_game(batter="Mario"))
+    await _hud(_game(batter="Peach", idx=5))
+    assert _side(1) == {"element": "statsbar", "scoreboard": 1, "team": 1}
+    assert _side(2) == {"element": "statsbar", "scoreboard": 1, "team": 2}
+    assert _side(1, REASON_KEY) == RULE and _side(2, REASON_KEY) == RULE
+
+
+async def test_a_push_on_one_side_holds_only_that_side(paired):
+    await Automations.Start()
+    await _hud(_game(batter="Mario"))
+    await _hud([(f"{FEED_KEY}.{CONTAINER}~2", {"element": "roster", "scoreboard": 1, "team": 2})])
+    assert Automations.is_manual(f"{CONTAINER}~2")
+    assert not Automations.is_manual(f"{CONTAINER}~1")
+    await _hud(_game(batter="Peach", idx=5))
+    assert _side(1, REASON_KEY) == RULE
+    assert _side(2, REASON_KEY) == MANUAL
+
+
+async def test_flipping_per_side_drops_the_other_shapes_feeds(container, set_setting):
+    """Going per-side leaves the plain-id feed naming nothing a producer can
+    clear; re-settling drops it and brings both sides up."""
+    await Automations.Start()
+    await _hud(_game(batter="Mario"))
+    assert _feed() is not None
+    set_setting("production.container_defs", {
+        CONTAINER: {
+            "name": "Stats", "width": 452, "height": 240,
+            "members": ["roster", "statsbar"], "resting": "roster",
+            "scope": {"scoreboard": 1, "team": 1}, "perSide": True,
+        },
+    })
+    await Automations.resettle()
+    assert _feed() is None and _reason() is None
+    assert _side(1)["team"] == 1 and _side(2)["team"] == 2

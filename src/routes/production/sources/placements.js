@@ -3,15 +3,16 @@ import { useShallow } from 'zustand/react/shallow';
 import { useObsStore } from '../../../context/obs';
 import { useSettingsStore, useStateStore } from '../../../context/store';
 import { boardOfUrl } from '../../../lib/obs-binding';
-import { ELEMENTS, readsBoard, settingsTypeOf } from '../elements';
+import { ELEMENTS, NAMED_BY_LOOK, readsBoard, settingsTypeOf } from '../elements';
 import {
     CONTAINER_MEMBERS, containerOfSource, fedTargets, useContainerDefs,
 } from '../containers/containers';
 import {
     flipSideVariant, instanceId, parseInstanceId, sidePairVariant, slotInstanceId,
-    variantLabelFor, variantOf, variantParams,
+    sideOfVariant, variantLabelFor, variantOf, variantParams,
     variantTagFor, withVariant,
 } from './instances';
+import { feedIdOf, isPerSide } from '../../../../public/layout/lib/container-sides.js';
 import { useActiveBoards, useBoardTag } from '../board/boards';
 import { useSideLabels } from '../sides';
 
@@ -134,6 +135,14 @@ export const placementFlavor = (placement) => (
 export const isFedPlacement = (placement) => placementFlavor(placement) === 'fed';
 
 /*
+ * The container INSTANCE a slot row pushes into — `{id}~{side}` on a per-side
+ * container (public/layout/lib/container-sides.js), else the container's plain
+ * id. `slot` stays the plain id because the definition is what it looks up;
+ * this is what feeds, holds and a scoped member's side are read from.
+ */
+export const slotOf = (placement) => placement?.feedId ?? placement?.slot ?? null;
+
+/*
  * A PRSH source the element registry doesn't know — a roster, a team logo, a
  * player name. Setup has always been able to add these and Production has
  * always been blind to them; now that the Add picker offers the whole layout
@@ -188,6 +197,9 @@ export function containerElement(id, def) {
         flavor: 'direct',
         generic: true,
         container: id,
+        // A per-side container is two sources, like the paired elements, so its
+        // rows always name their side (`usePlacementLabel`).
+        perSide: isPerSide(def),
         url: def?.url || `/layout/shared/container.html?container=${id}`,
         width: def?.width,
         height: def?.height,
@@ -266,15 +278,21 @@ export function placementsInScene({ scene, where, items = [] }, feeds = {}, defs
         const id = placementId(instance, scene);
         const children = isContainer ? membersOf(defs[stem]) : [];
 
+        // A per-side container's source is ONE of its two sides — its `?team=`
+        // — and reads that side's own feed (container-sides.js).
+        const side = isContainer ? sideOfVariant(variant) : null;
+        const feedId = isContainer ? feedIdOf(stem, defs[stem], side) : null;
+
         // Which element's content the container is holding right now. Carried on
         // the row rather than re-read per surface, because three of them need
         // it: the fed row's chip, its preview, and the container's own caption.
-        const carrying = isContainer ? (feeds[stem]?.element ?? null) : null;
+        const carrying = isContainer ? (feeds[feedId]?.element ?? null) : null;
 
         out.push({
             id, instance, element: el, board: null, variant, scene, where, item,
             folder: item.group ?? null,
             container: isContainer ? stem : null,
+            feedId,
             feeds: children.map(f => f.id),
             carrying,
         });
@@ -298,13 +316,17 @@ export function placementsInScene({ scene, where, items = [] }, feeds = {}, defs
          * member's own source are two placements of one element, and the bare
          * id can only name one of them.
          */
+        // On a per-side container the slot takes its container's SIDE as its
+        // variant: both sides' sources can sit in one scene, and their members
+        // are two sets of rows that push into two different instances.
+        const slotVariant = isPerSide(defs[stem]) ? variantTagFor('team', side ?? 1) : '';
         for (const f of children) {
-            const slot = slotInstanceId(f.id, stem);
+            const slot = withVariant(slotInstanceId(f.id, stem), slotVariant);
             out.push({
                 id: placementId(slot, scene),
-                instance: slot, element: f, board: null, variant: '',
+                instance: slot, element: f, board: null, variant: slotVariant,
                 scene, where, item, folder: item.group ?? null,
-                parent: id, container: stem, slot: stem,
+                parent: id, container: stem, slot: stem, feedId,
                 mine: carrying === f.id,
                 carrying,
             });
@@ -472,23 +494,29 @@ export function catalogPlacements({ defs = {}, boards = [1], feeds = {} } = {}) 
 
     for (const def of Object.values(defs).sort((a, b) => a.name.localeCompare(b.name))) {
         const children = membersOf(def);
-        const carrying = feeds[def.id]?.element ?? null;
-        const parent = row(containerElement(def.id, def), null, {
-            container: def.id, feeds: children.map(f => f.id), carrying,
-        });
-        out.push(parent);
-        // Slot ids, exactly as online — a member's slot and its own source are
-        // two rows of one element, and a catalog id has to be the same string
-        // the scene copy will be or a pin made offline opens the other one.
-        for (const f of children) {
-            const slot = slotInstanceId(f.id, def.id);
-            out.push({
-                ...row(f, null, {
-                    parent: parent.id, container: def.id, slot: def.id,
-                    mine: carrying === f.id, carrying,
-                }),
-                id: slot, instance: slot,
+        // A per-side container rows once per side, like a paired element.
+        const sides = isPerSide(def) ? [1, 2] : [null];
+        for (const side of sides) {
+            const variant = side ? variantTagFor('team', side) : '';
+            const feedId = feedIdOf(def.id, def, side);
+            const carrying = feeds[feedId]?.element ?? null;
+            const parent = row(containerElement(def.id, def), null, {
+                container: def.id, feedId, feeds: children.map(f => f.id), carrying, variant,
             });
+            out.push(parent);
+            // Slot ids, exactly as online — a member's slot and its own source
+            // are two rows of one element, and a catalog id has to be the same
+            // string the scene copy will be or a pin made offline opens the other.
+            for (const f of children) {
+                const slot = withVariant(slotInstanceId(f.id, def.id), variant);
+                out.push({
+                    ...row(f, null, {
+                        parent: parent.id, container: def.id, slot: def.id, feedId,
+                        mine: carrying === f.id, carrying, variant,
+                    }),
+                    id: slot, instance: slot,
+                });
+            }
         }
     }
 
@@ -567,6 +595,12 @@ function lookNameOf(overlays, p) {
     return id ? overlays?.[settingsTypeOf(p.element)]?.looks?.[id]?.name ?? null : null;
 }
 
+// An Info Text source is NAMED by its look: "Bracket Link" is what that source
+// is, not a detail of "Info Text". So there the look's name is the title and
+// does not repeat in the detail.
+// Character Image is the same: "Side 1 Captain" is the source.
+export { NAMED_BY_LOOK };
+
 export function usePlacementLabel(placements) {
     const boardTag = useBoardTag();
     // The `?team=` variant reads in the producer's side vocabulary, so the row
@@ -605,9 +639,10 @@ export function usePlacementLabel(placements) {
                 a?.boards.size > 1 && p.board != null ? boardTag(p.board) : null,
                 (a?.variants.size > 1 || p.element.perSide)
                     ? variantLabelFor(p.element, p.variant, mode) : null,
-                lookNameOf(overlays, p),
+                NAMED_BY_LOOK.has(p.element.id) ? null : lookNameOf(overlays, p),
             ].filter(Boolean).join(' · ');
-            return { name: p.element.name, detail: detail || null };
+            const name = (NAMED_BY_LOOK.has(p.element.id) && lookNameOf(overlays, p)) || p.element.name;
+            return { name, detail: detail || null };
         };
     }, [placements, boardTag, mode, overlays]);
 }

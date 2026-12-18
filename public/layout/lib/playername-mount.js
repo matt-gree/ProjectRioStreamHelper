@@ -10,6 +10,7 @@
  *   align           auto | left | center | right
  *   prefixPosition  above | below | inline | off
  *   roleIcon        off | nameLeft | nameRight | tagLeft | tagRight
+ *   roleIconMirror  bool — side 2 takes the opposite edge (the Alignment idea)
  *
  * `auto` is the default and has to exist. The setting is global (one namespace,
  * like the roster's), and the behaviour it replaces was side-dependent — side 1
@@ -319,11 +320,16 @@ export function resolvePrefixPosition(setting) {
  * the prefix's place, so the two sides of a pair draw it in the same spot. Only
  * a prefix position of Off leaves it nowhere to be — then it falls back to the
  * same side of the NAME rather than being dropped.
+ *
+ * `mirror` (Mirror Sides) reads the setting as SIDE 1's and hands side 2 the
+ * opposite edge — the pair that frames a scoreboard, like Alignment's Mirror
+ * Sides — so "Left of Name" puts both icons on the outside of a mirrored pair.
  */
-export function resolveRoleIcon(setting, { prefixShown = true } = {}) {
+export function resolveRoleIcon(setting, { prefixShown = true, mirror = false, team = 1 } = {}) {
     const want = String(setting ?? 'off');
     if (!ROLE_ICON_POSITIONS.has(want)) return null;
-    const side = want.endsWith('Left') ? 'left' : 'right';
+    let side = want.endsWith('Left') ? 'left' : 'right';
+    if (mirror && Number(team) === 2) side = side === 'left' ? 'right' : 'left';
     const run = want.startsWith('tag') && prefixShown ? 'tag' : 'name';
     return { run, side };
 }
@@ -806,7 +812,11 @@ export function mountPlayerName({ host, sb = 1, team = 1, sizes = null }) {
 
         const role = name ? playerRole(state, SCOREBOARD, TEAM) : null;
         const where = role
-            ? resolveRoleIcon(sideSetting('roleIcon', 'off'), { prefixShown: prefixPosition !== 'off' })
+            ? resolveRoleIcon(sideSetting('roleIcon', 'off'), {
+                prefixShown: prefixPosition !== 'off',
+                mirror: OverlayBase.settingOn(sideSetting('roleIconMirror', false), false),
+                team: TEAM,
+            })
             : null;
         placeRoleIcon(where, role);
         // The prefix run stays up while it holds the icon, even with no text.

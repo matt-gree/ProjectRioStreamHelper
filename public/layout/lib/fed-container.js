@@ -31,6 +31,7 @@
 //
 // Requires overlay-base.js (and rio-data.js for the roster/stats members)
 // loaded first, and the host page's `three` importmap for the hit member.
+import { feedIdOf, looksForSide, offsetsForSide } from '/layout/lib/container-sides.js';
 import { createLayers, resolveFeed } from '/layout/lib/container-layers.js';
 import { MEMBERS, memberWatches } from '/layout/lib/container-members.js';
 
@@ -114,11 +115,15 @@ function fitHostForPreview(host, container) {
 
 export async function initFedContainer({
   host, perf = false, sample = null, forceElement = null, previewSel = null,
-  containerId = null,
+  containerId = null, team = null,
 }) {
   const CONTAINER_ID = containerId;
-  const FEED_KEY = `production.feed.container.${CONTAINER_ID}`;
   const def = containerId ? await fetchDef(CONTAINER_ID) : null;
+  // A PER-SIDE container is one definition read as two sources: this page is
+  // the side its `?team=` names (side 1 when absent), and reads that side's
+  // own feed (container-sides.js). A single-sided one reads its plain id.
+  const FEED_ID = feedIdOf(CONTAINER_ID, def, team);
+  const FEED_KEY = `production.feed.container.${FEED_ID}`;
 
   // A definition-backed container has no size in its CSS — one shell serves
   // every one of them — so it takes the definition's, which is the size the
@@ -145,13 +150,15 @@ export async function initFedContainer({
 
   // `offsets` is per-member and lives on the DEFINITION beside the roster, so
   // the same element can sit low in one container and centered in another.
+  // Side 2 of a per-side container draws side 1's positions MIRRORED unless the
+  // definition says otherwise (`offsetsForSide`).
   const layers = createLayers({
-    host: layerHost, registry: MEMBERS, container, offsets: def?.offsets || null,
+    host: layerHost, registry: MEMBERS, container, offsets: offsetsForSide(def, team),
   });
 
   // A definition-backed container resolves its own sample from its roster; the
   // legacy named shells still pass theirs in literally.
-  const sampleSpec = typeof sample === 'function' ? sample(def) : sample;
+  const sampleSpec = typeof sample === 'function' ? sample(def, FEED_ID) : sample;
 
   // Tri-state, like OverlayBase.onObsShown's own inputs: undefined until OBS
   // says otherwise, which in a plain browser (no OBS) means shown.
@@ -184,15 +191,17 @@ export async function initFedContainer({
   }
 
   /*
-   * Each member's LOOK lives on the definition (`looks.{member}`), read from
+   * Each member's LOOK lives on the definition (`looks.{member}`, side 2's
+   * under `side2.looks`), read from
    * the live settings rather than the copy fetched above, so choosing one on
    * the Containers tab reaches an on-air container without a reload. Look ids
    * are unique across elements, so naming all of them at once lands each on
    * the member that owns it (overlay-base.js `projectLooks`).
    */
   if (CONTAINER_ID) {
+    // …on this source's side: each side of a per-side container wears its own.
     OverlayBase.setLookResolver((raw) => Object.values(
-      raw?.production?.container_defs?.[CONTAINER_ID]?.looks || {},
+      looksForSide(raw?.production?.container_defs?.[CONTAINER_ID], team),
     ));
   }
   const DEF_LOOKS_KEY = `production.container_defs.${CONTAINER_ID}`;

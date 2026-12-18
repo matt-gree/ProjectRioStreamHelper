@@ -679,3 +679,29 @@ describe('catalogPlacements — what PRSH can configure with no OBS', () => {
         expect(online.map(p => p.element.id)).toContain(el.id);
     });
 });
+
+/*
+ * A PER-SIDE container's source is one side of it: the row reads its own
+ * side's feed, and its members' slot rows take that side as their variant, so
+ * both sides' sources can sit in one scene.
+ */
+describe('per-side containers', () => {
+    it('gives each side its own feed and its own member rows', async () => {
+        const { placementsInScene } = await import('./placements');
+        const defs = { card: {
+            id: 'card', name: 'Card', width: 380, height: 294, members: ['statscard'], perSide: true,
+            url: '/layout/shared/container.html?container=card',
+        } };
+        const feeds = { 'card~2': { element: 'statscard' } };
+        const scene = { scene: 'Game', where: 'program', items: [
+            { sourceName: 'Card 1', url: 'http://h/layout/shared/container.html?container=card&team=1' },
+            { sourceName: 'Card 2', url: 'http://h/layout/shared/container.html?container=card&team=2' },
+        ] };
+        const rows = placementsInScene(scene, feeds, defs);
+        const containers = rows.filter(r => r.container && !r.slot);
+        expect(containers.map(r => [r.feedId, r.carrying])).toEqual([['card~1', null], ['card~2', 'statscard']]);
+        const slots = rows.filter(r => r.slot);
+        expect(slots.map(r => r.id)).toEqual(['statscard+card~t1@Game', 'statscard+card~t2@Game']);
+        expect(slots[1]).toMatchObject({ slot: 'card', feedId: 'card~2', mine: true });
+    });
+});

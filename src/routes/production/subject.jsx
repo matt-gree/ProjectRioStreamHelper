@@ -1,15 +1,17 @@
 import { memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStateStore } from '../../context/store';
+import { useSettingsStore, useStateStore } from '../../context/store';
 import { isOnStrip } from '../../context/commentary';
 import { boardOfUrl } from '../../lib/obs-binding';
 import { GameStageChip, SubjectRow } from './kit';
 import { resolveIntent } from './containers/suggest';
 import { isPickableFeed } from './elements';
 import { useContainerDefs, useContainerOf } from './containers/containers';
-import { isFedPlacement } from './sources/placements';
+import { isFedPlacement, slotOf } from './sources/placements';
 import { memberName, useFeedReason } from './containers/automations';
 import { bandLine, useBands, useFieldValues } from './eventheader';
+import { useInfoTextLine } from './stage/infotext';
+import { variantParams } from './sources/instances';
 import { useSideLabels } from './sides';
 import { boardLifecycle } from './board/boards';
 
@@ -453,6 +455,41 @@ const EventHeaderSubject = memo(function EventHeaderSubject({ board }) {
     return <SubjectRow text={top || 'Nothing for the header band'} meta={bottom || null} />;
 });
 
+// Info Text: what THIS source draws — the fields of the look it wears.
+const InfoTextSubject = memo(function InfoTextSubject({ board, placement }) {
+    const line = useInfoTextLine(board, variantParams(placement?.variant).find(([p]) => p === 'look')?.[1] ?? null);
+    if (!line) return <SubjectRow text="Nothing to show — every field is off or empty" tone="warn" />;
+    return <SubjectRow text={line} />;
+});
+
+/*
+ * Character Image — who the source will draw, by the overlay's own rule
+ * (`resolveCharacter`), and the port badge when one is on.
+ */
+const CharImageSubject = memo(function CharImageSubject({ board, placement }) {
+    const look = variantParams(placement?.variant).find(([p]) => p === 'look')?.[1] ?? null;
+    const bag = useSettingsStore((st) => st?.overlays?.charimage);
+    const own = look ? bag?.looks?.[look]?.values : null;
+    // The look's values over Main's, as projectLooks lays them on the page.
+    const subject = own?.subject ?? bag?.subject ?? 'captain';
+    const side = Number(own?.side ?? bag?.side) === 2 ? 2 : 1;
+    const character = own?.character ?? bag?.character ?? '';
+    const badge = own?.portBadge ?? bag?.portBadge ?? 'off';
+    const { label } = useSideLabels();
+    const player = useStateStore(useShallow((st) => {
+        const p = st?.score?.[board]?.player?.[side];
+        const idx = p?.rio_captainIndex;
+        return { name: idx == null || idx === '' ? '' : p?.character?.[idx]?.name ?? '', port: p?.port };
+    }));
+    const manual = subject === 'manual';
+    const name = manual ? character : player.name;
+    if (!name) {
+        return <SubjectRow text={manual ? 'No character picked' : `No captain for ${label(side)} on this board yet`} tone="warn" />;
+    }
+    const port = !manual && badge !== 'off' && Number.isInteger(player.port) ? ` · P${player.port + 1}` : '';
+    return <SubjectRow text={`${name}${manual ? '' : ` · ${label(side)} captain`}${port}`} />;
+});
+
 /*
  * The Results Ticker draws its board's rotation pool — the cached games, in the
  * pool's order (ticker-mount.js) — so its subject is how many cards are on the
@@ -478,6 +515,8 @@ const SUBJECTS = {
     matchuphistory: MatchupSubject,
     bracket: BracketSubject,
     eventheader: EventHeaderSubject,
+    infotext: InfoTextSubject,
+    charimage: CharImageSubject,
     commentary: CommentarySubject,
     playerplates: PlatesSubject,
     schedule: ScheduleSubject,
@@ -511,11 +550,11 @@ export const Subject = memo(function Subject({ placement }) {
      */
     const Declared = SUBJECTS[element.id];
     if (Declared) {
-        return <Declared board={placement.board ?? boardOfUrl(placement.item?.url) ?? 1} />;
+        return <Declared board={placement.board ?? boardOfUrl(placement.item?.url) ?? 1} placement={placement} />;
     }
 
     if (element.container) {
-        return <ContainerSubject container={element.container} carrying={placement.carrying} />;
+        return <ContainerSubject container={placement.feedId ?? element.container} carrying={placement.carrying} />;
     }
     /*
      * `containerScoped` is gated on this row being a member's SLOT, because
@@ -528,7 +567,7 @@ export const Subject = memo(function Subject({ placement }) {
      * placementFlavor), and a member that owns a source rows both ways.
      */
     if (element.containerScoped && (isFedPlacement(placement) || element.flavor === 'fed')) {
-        return <ScopedMemberSubject element={element} container={placement.slot} />;
+        return <ScopedMemberSubject element={element} container={slotOf(placement)} />;
     }
     /*
      * An element with a PICK has one wherever it is drawn: on a container the

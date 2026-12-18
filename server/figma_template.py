@@ -723,6 +723,13 @@ def _plan_schedule(root: ET.Element, parent_of: dict, layout: _Layout) -> None:
         # Where the mount writes it: one line under the last row.
         _place(overflow, 0, n * pitch + 30 - (_num(overflow, "y") or 0.0))
         layout.moved += 1
+    section = _find(root, "data-slot", "section-template")
+    if section is not None:
+        # The running-order header goes ABOVE a run of rows at runtime; here it
+        # sits under the overflow line so a designer sees it clear of the rows.
+        below = (_num(overflow, "data-h") or 48.0) if overflow is not None else 0.0
+        _place(section, rx, ry + n * pitch + 30 + below)
+        layout.moved += 1
 
 
 def _plan_playerplates(root: ET.Element, parent_of: dict, layout: _Layout) -> None:

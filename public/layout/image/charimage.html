@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<!--
+  Character Image — a thin shell over lib/charimage-mount.js. One character's
+  art: a side's captain from the board (the Match desk's pick during the draft,
+  the real captain once a game is live) or a character picked by hand, with an
+  optional P1–P4 port badge. Each named LOOK is a source of its own, as with
+  Info Text.
+-->
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="/layout/lib/rio-theme/tokens.css" />
+  <!-- The whitelist must name every knob the mount reads (see eventheader.html). -->
+  <meta name="overlay-settings" content="subject, side, character, art, flip, anchor, portBadge, badgeCorner, badgeSize" />
+  <style>
+    html, body { margin: 0; width: 600px; height: 600px; background: transparent; overflow: hidden; }
+    #host { position: fixed; inset: 0; }
+  </style>
+</head>
+<body>
+  <div id="host"></div>
+
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="/layout/lib/overlay-base.js"></script>
+  <script type="module">
+    import { mountCharImage } from '/layout/lib/charimage-mount.js';
+
+    const params = new URLSearchParams(window.location.search);
+    const SB = parseInt(params.get('scoreboard')) || 1;
+
+    const ci = mountCharImage({ host: document.getElementById('host'), sb: SB });
+
+    OverlayBase.init({
+      render: () => ci.update(OverlayBase.state, OverlayBase.settings),
+      sample: 'charimage',
+      fetchSettings: true,
+      shouldRender: ci.shouldRender,
+      shouldRenderSettings: ci.shouldRenderSettings,
+    });
+  </script>
+</body>
+</html>

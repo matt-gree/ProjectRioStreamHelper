@@ -224,5 +224,18 @@
       <text data-part="status" data-maxw="220" x="1180" y="44" text-anchor="end" class="sh-lab"
             font-size="24" font-weight="700" letter-spacing="1.6">7:15 PM</text>
     </g>
+
+    <!-- Section header, drawn above each running order's rows when the board is
+         split by order (Split by Running Order, and two or more orders with
+         something to show). A label and a hairline rather than another plate:
+         it names a group of rows, it is not one. Its caps sit on the same left
+         edge as the rows' round labels so the column reads as one. -->
+    <g data-slot="section-template" data-h="48" opacity="0">
+      <rect x="0" y="16" width="4" height="18" rx="2" style="fill:var(--accent)"/>
+      <text data-part="section-title" data-maxw="1000" x="16" y="32" class="sh-lab"
+            font-size="20" font-weight="700" letter-spacing="3"
+            style="text-transform:uppercase;fill-opacity:0.85">WINNERS</text>
+      <rect x="0" y="40" width="1208" height="1.5" fill="rgba(255,255,255,0.08)"/>
+    </g>
   </g>
 </svg>

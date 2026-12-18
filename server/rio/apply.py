@@ -56,6 +56,45 @@ def _apply_resurface(entries: list[tuple]) -> None:
     entries.extend(additions)
 
 
+async def refresh_unbound_identities() -> None:
+    """Re-resurface every board that has no match bound, from the book as it is now.
+
+    `_apply_resurface` runs only inside a feed frame, so an Address Book edit
+    reached a feed-only board on the NEXT frame — never, on a finished or paused
+    game, which sends none. A bound board is the Match projector's and is
+    re-projected by the same fan-out (`Participants.reproject_dependents`).
+
+    Same lookup as the frame path (league book first, by the board's mode), and
+    the same rule as the projector once a person resolves: each field is the
+    book's value or blank, because a blank there is an answer. A side nobody in
+    the book answers to is left alone. Writes only what differs, in one batch.
+    """
+    score = State.state.get("score", {}) or {}
+    entries: list[tuple] = []
+    for sb_key, board in score.items():
+        if not isinstance(board, dict) or board.get("match") not in (None, ""):
+            continue
+        try:
+            sb = int(sb_key)
+        except (TypeError, ValueError):
+            continue
+        mode = board_mode(sb)
+        for t in ("1", "2"):
+            side = (board.get("player") or {}).get(t) or {}
+            rio = side.get("rioName") if isinstance(side, dict) else ""
+            row = Participants.resolve_for_mode(rio, mode) if rio else None
+            if not row:
+                continue
+            display = row.get("display") or {}
+            for src, dst in _RESURFACE_MAP.items():
+                want = display.get(src) or ""
+                if (side.get(dst) or "") != want:
+                    entries.append((f"score.{sb}.player.{t}.{dst}", want))
+    if entries:
+        await State.SetBatch(entries)
+        await State.Save()
+
+
 def _clear_unresurfaced_prefix(entries: list[tuple], sb: str) -> None:
     """Blank a side's address-book prefix if resurface didn't just set one.
 
@@ -182,6 +221,18 @@ async def apply_parsed_game_to_state(parsed: dict, scoreboard_number: int, home_
         # (`live_following`) or reappears as a completed record
         # (`game_completed`). Hence the False default rather than a carry-over.
         (f"{sb}.game_over", bool(parsed.get("game_over", False))),
+
+        # A FRAME IS A FEED, SO THIS BOARD IS BEING FOLLOWED. `live_following` is
+        # written False by the API pool when a followed game leaves the ongoing
+        # feed (game_pool._set_following), and nothing on the HUD path ever wrote
+        # it back: a board that had followed an API game and was then handed to the
+        # local HUD (or simply got a new game) kept `False` for the whole of a
+        # live HUD game, and `boardLifecycle` read it as STALLED — a frozen
+        # mid-game frame, on a game whose frames were arriving every second.
+        # Writing it on every frame is the same decay `restored` uses: the flag
+        # corrects itself on the next real frame with no producer action. The API
+        # path is unaffected — it only applies while it is following.
+        (f"{sb}.live_following", True),
 
         # THIS FRAME IS AN EVENT, SO THE BOARD IS CURRENT. `restored` marks a game
         # that came off disk at boot rather than from a feed in this process (see
@@ -504,6 +555,8 @@ def clear_game_entries(scoreboard_number: int) -> list[tuple]:
         (f"{base}.star_chance", False),
         (f"{base}.game_completed", False),
         (f"{base}.game_over", False),
+        # Back to the absent-reads-as-following default the frame writer also uses.
+        (f"{base}.live_following", True),
         # A cleared board holds no game, so it cannot hold one that came off disk.
         (f"{base}.{RESTORED_KEY}", False),
         (f"{base}.{RESTORED_AT_KEY}", ""),

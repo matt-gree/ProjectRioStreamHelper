@@ -128,6 +128,31 @@ describe('controller-mount → gc-overlay URL', () => {
         expect(globalThis.OverlayBase.blank).toMatch(/controller port/i);
     });
 
+    it('falls back to the bound match\'s port when the board has none (an API board)', async () => {
+        // An API feed reports no port, so the board's key is empty all game; the
+        // Match desk's Port is the same fact, authored.
+        const api = {
+            score: { 1: { match: 7, player: { 1: {}, 2: {} } } },
+            match: { 7: { player: { 1: { port: 1 }, 2: { port: 3 } } } },
+        };
+        stubOverlayBase(api);
+        expect(new URL((await frameSrc({ team: 1, state: api })).src).searchParams.get('port')).toBe('2');
+        expect(new URL((await frameSrc({ team: 2, state: api })).src).searchParams.get('port')).toBe('4');
+    });
+
+    it('prefers the feed\'s port over the match\'s, and wakes on the match\'s key', async () => {
+        const both = {
+            score: { 1: { match: 7, player: { 1: { port: 0 }, 2: {} } } },
+            match: { 7: { player: { 1: { port: 3 }, 2: {} } } },
+        };
+        stubOverlayBase(both);
+        const { src, ctl } = await frameSrc({ team: 1, state: both });
+        expect(new URL(src).searchParams.get('port')).toBe('1');
+        expect(ctl.shouldRender('match.7.player.1.port')).toBe(true);
+        expect(ctl.shouldRender('match.7.player.2.port')).toBe(false);
+        expect(ctl.shouldRender('score.1.match')).toBe(true);
+    });
+
     it('shows nothing for a CPU side, though Rio reports a port for it', async () => {
         const vsCpu = { score: { 1: { player: { 1: { port: 0, rioName: 'MattGree' },
                                               2: { port: 0, rioName: 'CPU' } } } } };

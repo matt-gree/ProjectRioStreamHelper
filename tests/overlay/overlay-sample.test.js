@@ -203,6 +203,41 @@ describe('OverlayBase sample bundle', () => {
         expect(OverlayBase.deepGet(OverlayBase.settings, 'overlays.scorecard.1.phaseText', null)).toBe('Winners Final');
     });
 
+    it('a LIVE page never takes sample settings, even when the socket reloads them', async () => {
+        // The socket's connect handler refetches every setting; it used to seed
+        // unconditionally, so a live scorecard drew the bundle's "Winners Final"
+        // over the bound match's real phase on every board without its own text.
+        const { handlers, socket } = loadBase('?scoreboard=2', { scoreboard: SCOREBOARD_SAMPLE });
+        const live = { overlays: { scorecard: { 2: { titleText: 'Real Event' } } } };
+        socket.emit = (event, _payload, cb) => {
+            if (event === 'v1.state.get') cb({ score: { 2: { phase: 'Winners Semis' } } });
+            if (event === 'v1.settings.get') cb(live);
+        };
+        await OverlayBase.init({
+            render: () => {},
+            fetchSettings: true,
+            sample: { file: 'scoreboard', settings: { 'overlays.scorecard.{sb}.phaseText': 'Winners Final' } },
+        });
+        handlers.connect();
+        await Promise.resolve();
+
+        expect(OverlayBase.deepGet(OverlayBase.settings, 'overlays.scorecard.2.phaseText', null)).toBe(null);
+        expect(OverlayBase.deepGet(OverlayBase.settings, 'overlays.scorecard.2.titleText', null)).toBe('Real Event');
+    });
+
+    it('a spec that names its own board places the bundle and its seeds there', async () => {
+        // A container samples as its SCOPE, which its URL does not carry.
+        loadBase('?sample=1', { scoreboard: SCOREBOARD_SAMPLE });
+        await OverlayBase.init({
+            render: () => {},
+            fetchSettings: true,
+            sample: { file: 'scoreboard', tokens: { sb: 2 }, settings: { 'overlays.scorecard.{sb}.phaseText': 'Winners Final' } },
+        });
+        expect(OverlayBase.deepGet(OverlayBase.state, 'score.2.batter', null)).toBe('Petey');
+        expect(OverlayBase.deepGet(OverlayBase.state, 'score.1.batter', null)).toBe(null);
+        expect(OverlayBase.deepGet(OverlayBase.settings, 'overlays.scorecard.2.phaseText', null)).toBe('Winners Final');
+    });
+
     it('says so in preview when the layout has no sample to show', async () => {
         loadBase('?preview=1&sample=1', {});
         await OverlayBase.init({ render: () => {} });

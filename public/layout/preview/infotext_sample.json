@@ -1,0 +1,32 @@
+{
+  "state": {
+    "tournamentInfo": {
+      "name": "Slice 2026",
+      "event_name": "MSB Singles",
+      "location": "Chicago, IL",
+      "date": "Aug 15–17",
+      "phase": "Top Cut",
+      "entrants": "48",
+      "bracket_link": "https://www.start.gg/tournament/slice-2026/event/msb-singles",
+      "organizer_0_name": "MattGree"
+    },
+    "commentary": {
+      "0": {
+        "name": "MattGree",
+        "visible": true
+      },
+      "1": {
+        "name": "Flatbread",
+        "visible": true
+      },
+      "2": {
+        "name": "",
+        "visible": false
+      },
+      "3": {
+        "name": "",
+        "visible": false
+      }
+    }
+  }
+}

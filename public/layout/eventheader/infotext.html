@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<!--
+  Info Text — a thin shell over lib/infotext-mount.js. Whichever competition
+  facts the producer picks (overlays.infotext.fields, per source through a
+  Look), as plain text. Field picking lives on this element's Production stage
+  panel.
+-->
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="/layout/lib/rio-theme/tokens.css" />
+  <!-- The whitelist must name every knob the mount reads (see eventheader.html). -->
+  <meta name="overlay-settings" content="fields, arrange, align, separator, fontSize, uppercase, letterSpacing, bgStyle, textColor, accentColor, cardBg, textShadow, textStroke, displayFont" />
+  <style>
+    /* The size hint is the source PRSH creates; the mount fits whatever box
+       OBS hands it. */
+    html, body { margin: 0; width: 1200px; height: 120px; background: transparent; overflow: hidden; }
+    #host { position: fixed; inset: 0; }
+  </style>
+</head>
+<body>
+  <div id="host"></div>
+
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="/layout/lib/overlay-base.js"></script>
+  <script type="module">
+    import { mountInfoText } from '/layout/lib/infotext-mount.js';
+
+    const params = new URLSearchParams(window.location.search);
+    const SB = parseInt(params.get('scoreboard')) || 1;
+
+    const it = mountInfoText({ host: document.getElementById('host'), sb: SB });
+
+    OverlayBase.init({
+      render: () => it.update(OverlayBase.state, OverlayBase.settings),
+      sample: 'infotext',
+      fetchSettings: true,
+      shouldRender: it.shouldRender,
+      shouldRenderSettings: it.shouldRenderSettings,
+    });
+  </script>
+</body>
+</html>

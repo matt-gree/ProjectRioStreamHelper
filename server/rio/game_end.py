@@ -47,11 +47,14 @@ class GameEndWatcher:
     # double-award a game.
     _pending: set = set()
     _done: set = set()
+    # (away, home) -> (winner runs, loser runs) from the last lookup; popped by _resolve.
+    _scores: dict = {}
 
     @classmethod
     def reset(cls) -> None:
         cls._pending = set()
         cls._done = set()
+        cls._scores = {}
 
     @classmethod
     def _candidate(cls, game_id, game: dict):
@@ -109,7 +112,9 @@ class GameEndWatcher:
                     return
                 winner = await cls._lookup_winner(away, home, start_time)
                 if winner:
-                    side = await Match.award_game(m, winner, game_id=game_id)
+                    side = await Match.award_game(
+                        m, winner, game_id=game_id,
+                        score=cls._scores.pop((away, home), None))
                     # Found the finished game either way: a name mismatch is a
                     # real result the producer resolves, not a reason to retry.
                     cls._done.add(game_id)
@@ -161,4 +166,11 @@ class GameEndWatcher:
             rows = [r for r in rows if started(r) >= cutoff]
         if not rows:
             return ""
-        return str(max(rows, key=started).get("winner_user") or "")
+        row = max(rows, key=started)
+        # The finished game's score rides alongside the winner (by the pairing,
+        # since concurrent resolves share this class) for `_resolve` to record.
+        try:
+            cls._scores[(away, home)] = (int(row["winner_score"]), int(row["loser_score"]))
+        except (KeyError, TypeError, ValueError):
+            cls._scores.pop((away, home), None)
+        return str(row.get("winner_user") or "")

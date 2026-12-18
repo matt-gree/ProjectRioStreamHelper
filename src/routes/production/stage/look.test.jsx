@@ -96,6 +96,48 @@ describe('the Look row', () => {
     });
 });
 
+describe('look groups on the Look row', () => {
+    const SETUP = () => useSettingsStore.setState({
+        production: { look_groups: { gslice: { name: 'SLICE', collection: 'Slice 26' } } },
+        overlays: { statsbar: { looks: {
+            kplain: { name: 'Plain', values: {} },
+            kbreak: { name: 'Break', values: {}, group: 'gslice' },
+        } } },
+    });
+    const offered = () => Array.from(lookSelect().querySelectorAll('option')).map(o => o.textContent);
+
+    it('hides a group\'s looks until its OBS collection is open', () => {
+        SETUP();
+        useObsStore.setState({ status: 'connected', sceneCollection: 'Standard' });
+        ui();
+        expect(offered()).toEqual(['Main', 'Plain']);
+        cleanup();
+        useObsStore.setState({ status: 'connected', sceneCollection: 'Slice 26' });
+        ui();
+        expect(offered()).toEqual(['Main', 'Plain', 'Break']);
+        expect(lookSelect().querySelector('optgroup[label="SLICE"]')).toBeTruthy();
+    });
+
+    it('files a new look in the group being shown', () => {
+        SETUP();
+        useObsStore.setState({ status: 'connected', sceneCollection: 'Slice 26' });
+        ui();
+        fireEvent.click(screen.getByRole('button', { name: /New look/ }));
+        const made = Object.values(statsbar().looks).find(l => l.name === 'Look 1');
+        expect(made.group).toBe('gslice');
+    });
+
+    it('makes a group from the menu and shows it', () => {
+        ui();
+        fireEvent.click(screen.getByRole('button', { name: 'Look group' }));
+        fireEvent.change(screen.getByRole('textbox', { name: 'New group name' }), { target: { value: 'League' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Add group' }));
+        const groups = useSettingsStore.getState().production.look_groups;
+        expect(Object.values(groups)).toEqual([{ name: 'League', collection: null }]);
+        expect(screen.getByRole('button', { name: 'Look group' })).toHaveTextContent('League');
+    });
+});
+
 /*
  * On a real source the look rides its URL (`?look=`), so wearing one re-points
  * the OBS input, and the panel follows the source to its new placement id.
@@ -121,6 +163,33 @@ describe('a source in OBS', () => {
             sourceName: 'Stat Bar 1', url: `${URL_BASE}&look=kb`,
         }));
         await waitFor(() => expect(onSelect).toHaveBeenCalledWith(expect.stringContaining('kkb')));
+    });
+
+    it('says when the source is shared with another scene, and can split this scene off', async () => {
+        // OBS's Duplicate Scene references the same inputs, so a look picked in
+        // either scene changed both with nothing saying so.
+        const separateSourceForScene = vi.fn(() => Promise.resolve({ inputName: 'Stat Bar 1 (Game)' }));
+        useObsStore.setState({
+            separateSourceForScene,
+            sceneItems: {
+                Game: [{ id: 7, sourceName: 'Stat Bar 1' }],
+                'Game 2': [{ id: 3, sourceName: 'Stat Bar 1' }],
+                Break: [{ id: 1, sourceName: 'Something else' }],
+            },
+        });
+        const p = { ...placement(), item: { ...placement().item, id: 7 } };
+        render(<TooltipProvider><LookRow element={STATSBAR} placement={p} /></TooltipProvider>);
+        expect(screen.getByText(/Same source as in Game 2/)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Separate for this scene' }));
+        await waitFor(() => expect(separateSourceForScene).toHaveBeenCalledWith({
+            scene: 'Game', itemId: 7, sourceName: 'Stat Bar 1',
+        }));
+    });
+
+    it('says nothing about sharing for a source in one scene', () => {
+        useObsStore.setState({ sceneItems: { Game: [{ id: 7, sourceName: 'Stat Bar 1' }] } });
+        render(<TooltipProvider><LookRow element={STATSBAR} placement={placement()} /></TooltipProvider>);
+        expect(screen.queryByRole('button', { name: 'Separate for this scene' })).toBeNull();
     });
 
     it('sets only the look axis of a variant, and a look adds no variant label', () => {

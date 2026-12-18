@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { TooltipProvider } from '../../../components/ui/tooltip';
 import { useSettingsStore } from '../../../context/store';
 import { useObsStore } from '../../../context/obs';
@@ -411,6 +411,24 @@ describe('AddSourceDialog', () => {
         const order = screen.getAllByText(/^(Scoreboard — Large|show-wide · .*|Lower Third)$/)
             .map(el => el.textContent.split(' ')[0]);
         expect(order).toEqual(['Scoreboard', 'show-wide', 'Lower']);
+    });
+
+    // Containers are their own section, last, under every tab — not show-wide
+    // — and on a rig with several boards each says which one it reads.
+    it('gives containers a section of their own, naming each one\'s board', async () => {
+        useSettingsStore.setState({
+            scoreboards: { active: [1, 2] },
+            production: { container_defs: { pair: {
+                name: 'Pair', width: 452, height: 140, members: ['roster'], scope: { scoreboard: 2, team: 1 },
+            } } },
+        });
+        ui('Break');
+        await screen.findByText('Lower Third');
+        const order = screen.getAllByText(/^(show-wide · .*|Lower Third|Containers|Pair)$/)
+            .map(el => el.textContent.split(' ')[0]);
+        expect(order).toEqual(['show-wide', 'Lower', 'Containers', 'Pair']);
+        const pairRow = screen.getByText('Pair').closest('[data-row]');
+        expect(within(pairRow).getByText('Scoreboard 2')).toBeInTheDocument();
     });
 
     /*

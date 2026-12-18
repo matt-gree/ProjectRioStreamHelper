@@ -8,6 +8,7 @@ import {
     containerOfSource, useContainerDefs, useContainerOf, useSharedContainers,
 } from './containers';
 import { resolveIntent } from './suggest';
+import { feedIdOf, parseFeedId } from '../../../../public/layout/lib/container-sides.js';
 
 export { containerId };
 export { useSharedContainers };
@@ -149,9 +150,17 @@ export function useContainerPush(element, scoreboard = 1, onContainer = null) {
      * the element→container lookup is a coin flip between the two sides, and
      * both of the pair's rows would have pushed into whichever came first.
      */
-    const container = onContainer ?? own.container;
-    const def = onContainer ? (defs[onContainer] ?? null) : own.def;
-    const { value: feed, staged, setFeed } = useFeedControl(container);
+    /*
+     * On a per-side container a slot names its INSTANCE (`{id}~{side}`,
+     * `slotOf`): the push lands in that side's feed and a scoped member draws
+     * that side. Anything that names only the container gets side 1.
+     */
+    const parsed = parseFeedId(onContainer ?? own.container);
+    const container = parsed.id;
+    const def = onContainer ? (defs[container] ?? null) : own.def;
+    const side = parsed.team ?? (def?.perSide ? 1 : null);
+    const feedId = container ? feedIdOf(container, def, side) : null;
+    const { value: feed, staged, setFeed } = useFeedControl(feedId);
     // Flat primitives, so useShallow settles instead of firing on every tick.
     const intent = useStateStore(useShallow(s => resolveIntent(s, element, scoreboard) || NO_INTENT));
 
@@ -188,11 +197,13 @@ export function useContainerPush(element, scoreboard = 1, onContainer = null) {
      * carries its own side in its pick.
      */
     const payload = element.containerScoped
-        ? { element: element.id, scoreboard: def?.scoreboard ?? scoreboard, team: def?.team ?? 1 }
+        ? { element: element.id, scoreboard: def?.scoreboard ?? scoreboard, team: side ?? def?.team ?? 1 }
         : { element: element.id, scoreboard: def?.scoreboard ?? scoreboard };
     const toggle = () => container && setFeed(mine ? null : (hasIntent ? intent : payload));
 
-    return { container, feed, mine, staged, canPush, toggle, setFeed, intent: hasIntent ? intent : null };
+    return {
+        container, feedId, feed, mine, staged, canPush, toggle, setFeed, intent: hasIntent ? intent : null,
+    };
 }
 
 /*

@@ -327,3 +327,22 @@ async def test_moving_a_fixture_between_boards_does_not_strand_it_in_draft():
     await bind_board(2, m)
 
     assert Match.bound_scoreboards(m) == [2]
+
+
+@pytest.mark.asyncio
+async def test_a_side_can_be_taken_back_to_unset():
+    """The desk's Clear sends an EMPTY participantId + rioName (PUT drops nulls):
+    the side must read as no person, and the projection must blank its name."""
+    from server.api.v1.match import MatchPayload, update_match
+
+    m = await make_match("Alice", "Bob")
+    await State.Set(f"match.{m}.player.1.participantId", "pid-alice")
+    await bind_scoreboard(1, BindPayload(match=m))
+
+    await update_match(m, MatchPayload(player={"1": {"participantId": "", "rioName": ""}}))
+
+    side = deep_get(State.state, f"match.{m}.player.1")
+    assert not side["participantId"] and not side["rioName"]
+    assert deep_get(State.state, "score.1.player.1.rioName") == ""
+    # The other side is untouched.
+    assert deep_get(State.state, f"match.{m}.player.2.rioName") == "Bob"

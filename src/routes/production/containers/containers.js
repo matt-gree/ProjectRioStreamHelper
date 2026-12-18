@@ -7,6 +7,9 @@ import { usePersistentState } from '../../../hooks/usePersistentState';
 import { containerId, ELEMENTS } from '../elements';
 import { dropRules } from './automations';
 import { MEMBERS } from '../../../../public/layout/lib/container-members.js';
+import {
+    feedIdsOf, isPerSide, mirrorOffset, parseFeedId,
+} from '../../../../public/layout/lib/container-sides.js';
 
 /*
  * Shared containers — producer-built.
@@ -65,7 +68,8 @@ export function useContainerScenes(id) {
 
 // The generic shell, told which definition to be. One builder, so the catalog
 // row, the Add picker and any preview all name a container the same way.
-export const containerUrl = (id) => `/layout/shared/container.html?container=${encodeURIComponent(id)}`;
+export const containerUrl = (id, team = null) => `/layout/shared/container.html?container=${encodeURIComponent(id)}`
+    + (team ? `&team=${Number(team) === 2 ? 2 : 1}` : '');
 
 /*
  * A source's container id, or null if the source isn't a container.
@@ -149,10 +153,10 @@ export const isSharedMemberId = (id) => sharedIds.has(id);
 /*
  * Does this element fit a container of this size? Same size or smaller.
  *
- * There is no scaling system — OBS does placement — so a member larger than its
- * container is unrepresentable rather than handled, and the member picker is
- * filtered to what fits. A SMALLER member centers, which is safe for exactly
- * the reason scaling was not: no aspect math, no resampling, no blur.
+ * There is no scaling system — OBS does placement — so a member that does not
+ * fit is CLIPPED at its native size (container-layers.js `memberBox`); the
+ * size menu names it before a size is applied (`clippedMembers`). A smaller
+ * member is placed by its anchor: no aspect math, no resampling, no blur.
  */
 export const fitsContainer = (el, width, height) =>
     !!el && el.width <= width && el.height <= height;
@@ -178,6 +182,78 @@ export function sizeForMembers(memberIds, elements = CONTAINER_MEMBERS) {
 }
 
 /*
+ * Put a container's OBS sources in step with its shape after the per-side
+ * switch flips: going per-side, every source that names no side becomes side
+ * 1 (it already reads side 1's feed — `feedIdOf` defaults there — so this only
+ * makes the rack say so); coming back, the side is dropped. An OBS input is
+ * global and a rewrite reloads it, which is acceptable for a structural change
+ * the producer just made. Returns how many sources moved.
+ */
+export async function repointContainerSides(id, perSide) {
+    const obs = useObsStore.getState();
+    if (obs.status !== 'connected') return 0;
+    const seen = new Map();
+    for (const items of Object.values(obs.sceneItems || {})) {
+        for (const it of items || []) {
+            if (it?.url && !seen.has(it.sourceName) && containerOfSource(it.url) === id) {
+                seen.set(it.sourceName, it.url);
+            }
+        }
+    }
+    let n = 0;
+    for (const [sourceName, url] of seen) {
+        let u;
+        try { u = new URL(url); } catch { continue; }
+        const has = u.searchParams.has('team');
+        if (perSide && has) continue;
+        if (!perSide && !has) continue;
+        if (perSide) u.searchParams.set('team', '1');
+        else u.searchParams.delete('team');
+        await obs.repointBrowserSource({ sourceName, url: u.toString() });
+        n += 1;
+    }
+    return n;
+}
+
+/*
+ * THE SIZE IS THE PRODUCER'S. It starts as the largest member's
+ * (`sizeForMembers`) and grows when a bigger member joins, but it is set on
+ * the definition and can be anything: a member's CANVAS is the most it could
+ * ever draw, so a look that hides a band still claimed its full box, filled
+ * the container and could not be positioned in it. A bigger container gives
+ * every member room to be anchored and nudged.
+ *
+ * `recommendedSizes` is what PRSH offers, worked out from the roster — the
+ * smallest box that holds everything, that box stretched to the broadcast
+ * canvas on one axis (so members can slide along a band), and the whole
+ * canvas. A size SMALLER than a member is allowed: PRSH never scales, so that
+ * member is clipped, and `clippedMembers` names it before anything is applied.
+ */
+export const CANVAS = Object.freeze({ width: 1920, height: 1080 });
+
+export function recommendedSizes(memberIds, elements = CONTAINER_MEMBERS) {
+    const fit = sizeForMembers(memberIds, elements);
+    const out = [];
+    const add = (id, label, width, height) => {
+        if (!(width > 0 && height > 0)) return;
+        if (out.some(o => o.width === width && o.height === height)) return;
+        out.push({ id, label, width, height });
+    };
+    add('fit', 'Fit members', fit.width, fit.height);
+    add('wide', 'Full width', CANVAS.width, fit.height);
+    add('tall', 'Full height', fit.width, CANVAS.height);
+    add('screen', 'Full screen', CANVAS.width, CANVAS.height);
+    return out;
+}
+
+// The members a container of this size would clip, as elements.
+export function clippedMembers(memberIds, size, elements = CONTAINER_MEMBERS) {
+    return (memberIds || [])
+        .map(id => elements.find(e => e.id === id))
+        .filter(el => el && !fitsContainer(el, size.width, size.height));
+}
+
+/*
  * Resize every OBS source of this container to its new canvas, keeping each
  * scene's SCALE (`reshapeBrowserSource`), so the members that were already on
  * it draw as big as they did. Only sources in scenes the console has mirrored
@@ -188,7 +264,7 @@ export function sizeForMembers(memberIds, elements = CONTAINER_MEMBERS) {
  * Returns how many sources were resized; throws (after trying them all) if any
  * refused — a crop, which is in source pixels and would cut somewhere else.
  */
-export async function growContainerSources(id, width, height) {
+export async function resizeContainerSources(id, width, height) {
     const obs = useObsStore.getState();
     if (obs.status !== 'connected') return 0;
     const seen = new Map();
@@ -262,28 +338,49 @@ function normalizeDef(id, raw) {
          * `resting` is — a roster edit must not leave geometry addressed to
          * something the container can no longer draw.
          */
-        offsets: Object.fromEntries(
-            Object.entries(raw.offsets && typeof raw.offsets === 'object' ? raw.offsets : {})
-                .filter(([m, v]) => members.includes(m) && v && typeof v === 'object')
-                .map(([m, v]) => [m, {
-                    anchor: typeof v.anchor === 'string' ? v.anchor : 'center',
-                    x: Number(v.x) || 0,
-                    y: Number(v.y) || 0,
-                }]),
-        ),
+        offsets: normOffsets(raw.offsets, members),
         /*
          * Which LOOK each member wears in here — `{ [memberId]: lookId }`
          * (public/layout/lib/looks.js), absent = Main. On the container because
          * a member has no URL of its own to carry `?look=`. Dropped for members
          * that left the roster, like `offsets`.
          */
-        looks: Object.fromEntries(
-            Object.entries(raw.looks && typeof raw.looks === 'object' ? raw.looks : {})
-                .filter(([m, v]) => members.includes(m) && typeof v === 'string' && v),
-        ),
+        looks: normLooks(raw.looks, members),
+        /*
+         * PER SIDE: one definition run as two instances, side 1 and side 2,
+         * each read by its own `?team=` source (container-sides.js). `team`
+         * above is then unused — the side comes from the source. `mirror` (on
+         * unless turned off) makes side 2 draw side 1's positions flipped.
+         */
+        perSide: !!raw.perSide,
+        mirror: raw.mirror !== false,
+        /*
+         * Side 2's own looks and positions (container-sides.js) — dormant on a
+         * single-sided container, and its positions dormant while it mirrors.
+         */
+        side2: {
+            offsets: normOffsets(raw.side2?.offsets, members),
+            looks: normLooks(raw.side2?.looks, members),
+        },
         url: containerUrl(id),
     };
 }
+
+const objOf = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+const normOffsets = (raw, members) => Object.fromEntries(
+    Object.entries(objOf(raw))
+        .filter(([m, v]) => members.includes(m) && v && typeof v === 'object')
+        .map(([m, v]) => [m, {
+            anchor: typeof v.anchor === 'string' ? v.anchor : 'center',
+            x: Number(v.x) || 0,
+            y: Number(v.y) || 0,
+        }]),
+);
+
+const normLooks = (raw, members) => Object.fromEntries(
+    Object.entries(objOf(raw)).filter(([m, v]) => members.includes(m) && typeof v === 'string' && v),
+);
 
 const EMPTY_DEFS = Object.freeze({});
 
@@ -379,21 +476,35 @@ export function useContainerOf(element) {
 export function useMemberScope(element, onContainer = null) {
     const defs = useContainerDefs();
     const own = useContainerOf(element);
-    const container = onContainer ?? own.container;
+    // A slot on a per-side container names its INSTANCE (`{id}~{side}`,
+    // `slotOf`), and its side is that instance's, not the definition's.
+    const parsed = parseFeedId(onContainer ?? own.container);
+    const container = parsed.id;
     const def = container ? defs[container] : null;
+    const team = parsed.team ?? (isPerSide(def) ? 1 : def?.team ?? 1);
     return useMemo(
         () => ({
             container: container ?? null,
             scoreboard: def?.scoreboard ?? 1,
-            team: def?.team ?? 1,
+            team,
         }),
-        [container, def],
+        [container, def, team],
     );
 }
 
 // Release whatever a container is carrying. Broadcast-visible, so it goes
 // through the staging gateway like any other feed write.
 function releaseFeed(container, elementId = null) {
+    // A per-side container has a feed per side; release each.
+    const def = rawDefs()[container];
+    if (isPerSide(def)) {
+        for (const fid of feedIdsOf(container, def)) releaseOne(fid, elementId);
+        return;
+    }
+    releaseOne(container, elementId);
+}
+
+function releaseOne(container, elementId = null) {
     const key = `production.feed.container.${container}`;
     const live = useStateStore.getState()?.production?.feed?.container?.[container];
     if (!live) return;
@@ -460,6 +571,13 @@ function detach(def, elementId, containerId) {
         next.looks = { ...next.looks };
         delete next.looks[elementId];
     }
+    if (next.side2?.looks?.[elementId] || next.side2?.offsets?.[elementId]) {
+        const looks = { ...next.side2.looks };
+        const offsets = { ...next.side2.offsets };
+        delete looks[elementId];
+        delete offsets[elementId];
+        next.side2 = { ...next.side2, looks, offsets };
+    }
     releaseFeed(containerId, elementId);
     dropRules({ container: containerId, member: elementId });
     return next;
@@ -521,7 +639,9 @@ export function useContainerActions() {
          * pushed it", in amber, which is the console's way of saying a
          * producer's push is suspending the rules.
          */
-        useStateStore.getState().deleteItems([`production.feed.reason.${id}`]);
+        useStateStore.getState().deleteItems(
+            feedIdsOf(id, defs[id]).map(fid => `production.feed.reason.${fid}`),
+        );
         // A rule for a container that no longer exists is inert, but leaving it
         // in settings means it revives the day an id is reused.
         dropRules({ container: id });
@@ -556,7 +676,7 @@ export function useContainerActions() {
                  * ever follows the roster up. It never shrinks when one leaves:
                  * that would move what the other members draw on air without
                  * anyone asking. The caller resizes the OBS sources
-                 * (`growContainerSources`), behind the confirm that says so.
+                 * (`resizeContainerSources`), behind the confirm that says so.
                  */
                 const from = { width: Number(defs[id].width) || 0, height: Number(defs[id].height) || 0 };
                 const need = sizeForMembers([elementId]);
@@ -619,27 +739,95 @@ export function useContainerActions() {
      * the default the engine already applies, and writing it would leave a
      * definition full of entries that mean "unchanged".
      */
-    const setOffset = useCallback((id, elementId, offset) => {
+    const setOffset = useCallback((id, elementId, offset, team = null) => {
         const defs = rawDefs();
-        if (!defs[id] || !(defs[id].members || []).includes(elementId)) return;
-        const offsets = { ...(defs[id].offsets || {}) };
-        const anchor = offset?.anchor || 'center';
-        const x = Number(offset?.x) || 0;
-        const y = Number(offset?.y) || 0;
+        const def = defs[id];
+        if (!def || !(def.members || []).includes(elementId)) return;
+        const side2 = !!def.perSide && Number(team) === 2;
+        const mirrored = side2 && def.mirror !== false;
+        // Mirrored, side 2 has no positions of its own, so moving it moves
+        // side 1 the opposite way — the pair stays symmetric.
+        const at = mirrored ? mirrorOffset({ anchor: offset?.anchor || 'center', x: offset?.x, y: offset?.y }) : offset;
+        const anchor = at?.anchor || 'center';
+        const x = Number(at?.x) || 0;
+        const y = Number(at?.y) || 0;
+        if (side2 && !mirrored) {
+            // Stored even when centred: absent falls back to side 1's.
+            const offsets = { ...(def.side2?.offsets || {}), [elementId]: { anchor, x, y } };
+            writeDefs({ ...defs, [id]: { ...def, side2: { ...(def.side2 || {}), offsets } } });
+            return;
+        }
+        const offsets = { ...(def.offsets || {}) };
         if (anchor === 'center' && !x && !y) delete offsets[elementId];
         else offsets[elementId] = { anchor, x, y };
-        writeDefs({ ...defs, [id]: { ...defs[id], offsets } });
+        writeDefs({ ...defs, [id]: { ...def, offsets } });
     }, []);
 
-    // The look a member wears in this container (null = Main).
-    const setMemberLook = useCallback((id, elementId, look) => {
+    // The look a member wears in this container (null = Main) — on one side
+    // of a per-side container, side 1 unless told otherwise.
+    const setMemberLook = useCallback((id, elementId, look, team = null) => {
         const defs = rawDefs();
-        if (!defs[id] || !(defs[id].members || []).includes(elementId)) return;
-        const looks = { ...(defs[id].looks || {}) };
+        const def = defs[id];
+        if (!def || !(def.members || []).includes(elementId)) return;
+        const side2 = !!def.perSide && Number(team) === 2;
+        const looks = { ...((side2 ? def.side2?.looks : def.looks) || {}) };
         if (look) looks[elementId] = look;
         else delete looks[elementId];
-        writeDefs({ ...defs, [id]: { ...defs[id], looks } });
+        const next = side2 ? { ...def, side2: { ...(def.side2 || {}), looks } } : { ...def, looks };
+        writeDefs({ ...defs, [id]: next });
     }, []);
 
-    return { create, rename, remove, setMember, setResting, setScope, setOffset, setMemberLook };
+    // The producer's size. Whole pixels, at least 1 on each axis.
+    const setSize = useCallback((id, width, height) => {
+        const defs = rawDefs();
+        if (!defs[id]) return;
+        const w = Math.max(1, Math.round(Number(width) || 0));
+        const h = Math.max(1, Math.round(Number(height) || 0));
+        writeDefs({ ...defs, [id]: { ...defs[id], width: w, height: h } });
+    }, []);
+
+    /*
+     * One container, or one per side. Flipping it changes the SHAPE of the
+     * feeds — a plain id becomes `{id}~1`/`{id}~2` and back — so whatever the
+     * old shape was showing is released here, and the engine drops anything
+     * left over and brings the new shape up (`_drop_orphans`, server-side).
+     * The OBS sources are re-pointed by the caller (`repointContainerSides`).
+     */
+    const setPerSide = useCallback((id, on) => {
+        const defs = rawDefs();
+        if (!defs[id] || !!defs[id].perSide === !!on) return;
+        releaseFeed(id);
+        const next = { ...defs[id] };
+        if (on) {
+            next.perSide = true;
+            // Side 2 starts out wearing what side 1 wears; a side 2 kept from
+            // an earlier time it was per side comes back as it was.
+            if (!Object.keys(next.side2?.looks || {}).length && Object.keys(next.looks || {}).length) {
+                next.side2 = { ...(next.side2 || {}), looks: { ...next.looks } };
+            }
+        } else delete next.perSide;
+        writeDefs({ ...defs, [id]: next });
+    }, []);
+
+    // Side 2 mirrors side 1's positions, or draws them as they are.
+    const setMirror = useCallback((id, on) => {
+        const defs = rawDefs();
+        if (!defs[id]) return;
+        const next = { ...defs[id] };
+        if (on) delete next.mirror;
+        else {
+            next.mirror = false;
+            // Side 2 keeps exactly where it was drawn: its own positions start
+            // as the mirror of side 1's.
+            const offsets = Object.fromEntries(Object.entries(next.offsets || {})
+                .map(([m, o]) => [m, mirrorOffset({ anchor: 'center', x: 0, y: 0, ...o })]));
+            next.side2 = { ...(next.side2 || {}), offsets };
+        }
+        writeDefs({ ...defs, [id]: next });
+    }, []);
+
+    return {
+        create, rename, remove, setMember, setResting, setScope, setOffset, setMemberLook, setSize,
+        setPerSide, setMirror,
+    };
 }

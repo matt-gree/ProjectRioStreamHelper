@@ -338,7 +338,9 @@
    */
   async function loadSample(spec) {
     const cfg = (typeof spec === 'string') ? { file: spec } : (spec || {});
-    const tokens = sampleTokens();
+    // A spec may name its own board/side (a container samples as its SCOPE,
+    // which its URL does not carry); otherwise the page URL's.
+    const tokens = { ...sampleTokens(), ...(cfg.tokens || {}) };
     const st = {};
     const se = {};
 
@@ -567,7 +569,10 @@
           settingsBuffer = [];
           if (fullSettings && !fullSettings.error) {
             refill(rawSettings, fullSettings);
-            applySeeds();
+            // Seeds are sample content: only while the sample is on screen.
+            // Seeding a live page put the scorecard bundle's "Winners Final"
+            // over every board's real match phase.
+            if (demoOn) applySeeds(); else { seededKeys = []; reproject(); }
             for (const op of buffered) applySettingsOp(op);
             render();
           }
@@ -750,6 +755,7 @@
     // a function of the type size (eventheader-mount.js), so the other three
     // CARD_OVERRIDE_VARS would be knobs that move nothing.
     eventheader: { cardBg: { prop: '--card-bg' } },
+    infotext: { cardBg: { prop: '--card-bg' } },
   };
 
   /*

@@ -13,6 +13,7 @@ import { SimpleTooltip } from '../../../components/ui/simple-tooltip';
 import { cn } from '../../../lib/utils';
 import { gamesToWin, matchComplete } from '../../../../public/layout/lib/match-format.js';
 import { GameStageChip, FieldRow, KitColumn, KitColumns } from '../kit';
+import { useDebouncedText } from '../kit/rows';
 import { StagedDot, MoveButtons } from '../controls';
 import { useBoardLifecycle } from '../board/boards';
 import { useSideLabels } from '../sides';
@@ -586,25 +587,21 @@ export const MatchAccordion = memo(function MatchAccordion({
                                 claiming a full panel width apiece. */}
                             <div className="grid grid-cols-1 gap-x-3 gap-y-1.5 @lg:grid-cols-2">
                                 <FieldRow stacked label="Round" staged={draft.isStaged('label')}>
-                                    <input
-                                        type="text"
-                                        aria-label="Round"
+                                    <FixtureText
+                                        label="Round"
                                         value={roundLabel}
-                                        onChange={(e) => draft.setField('label', e.target.value,
-                                            `Match ${m}: round ${e.target.value || 'cleared'}`)}
+                                        onChange={(v) => draft.setField('label', v,
+                                            `Match ${m}: round ${v || 'cleared'}`)}
                                         placeholder="e.g. Winners R2"
-                                        className={cn(QUIET_FIELD, 'min-w-0 flex-1')}
                                     />
                                 </FieldRow>
                                 <FieldRow stacked label="Phase" staged={draft.isStaged('phase')}>
-                                    <input
-                                        type="text"
-                                        aria-label="Competition phase"
+                                    <FixtureText
+                                        label="Competition phase"
                                         value={compPhase}
-                                        onChange={(e) => draft.setField('phase', e.target.value,
-                                            `Match ${m}: phase ${e.target.value || 'cleared'}`)}
+                                        onChange={(v) => draft.setField('phase', v,
+                                            `Match ${m}: phase ${v || 'cleared'}`)}
                                         placeholder="e.g. Top Cut"
-                                        className={cn(QUIET_FIELD, 'min-w-0 flex-1')}
                                     />
                                 </FieldRow>
                             </div>
@@ -629,6 +626,30 @@ export const MatchAccordion = memo(function MatchAccordion({
         </div>
     );
 });
+
+/*
+ * A fixture's typed field (Round, Phase). KEYSTROKES ARE LOCAL: bound straight
+ * to the store, every letter was a PUT /match whose echo arrived after the next
+ * keystroke and reset the input's value, which throws the caret to the end —
+ * select the start of "Winners R2", type, and the first letter lands where you
+ * put it and the rest run on at the end. useDebouncedText is the kit's answer
+ * to exactly this (commit on pause, blur or unmount; never adopt an upstream
+ * value over a half-typed word).
+ */
+function FixtureText({ label, value, onChange, placeholder }) {
+    const [text, type, commit] = useDebouncedText(value, onChange, 300);
+    return (
+        <input
+            type="text"
+            aria-label={label}
+            value={text}
+            onChange={(e) => type(e.target.value)}
+            onBlur={commit}
+            placeholder={placeholder}
+            className={cn(QUIET_FIELD, 'min-w-0 flex-1')}
+        />
+    );
+}
 
 /*
  * A board-bind chip, staged-aware (amber ring while the bind is pending). With

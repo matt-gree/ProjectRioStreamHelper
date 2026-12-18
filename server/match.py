@@ -314,6 +314,12 @@ class Match:
         rio_name = player.get("rioName") or ""
 
         row = Participants.Get(pid) if pid else None
+        # A side LINKED to a person takes that person's Rio ID as it is now: the
+        # fixture's `rioName` is a copy made when the side was picked, so a
+        # producer correcting it in the Address Book otherwise changed nothing on
+        # air (see `sync_identities`, which updates the copy itself).
+        if row:
+            rio_name = (row.get("identities") or {}).get("rioName") or rio_name
         if not row and rio_name:
             row = Participants.MatchByRioName(rio_name)
         if not rio_name and row:
@@ -458,6 +464,32 @@ class Match:
     async def clear_scoreboard(cls, sb: int) -> None:
         """Blank the fixture keys this projector owns on an unbound board."""
         await cls.project_scoreboard(sb, None)
+
+    @classmethod
+    async def sync_identities(cls) -> None:
+        """Refresh each fixture side's `rioName` copy from the person it links to.
+
+        A side stores the Rio ID it was picked with, and the Upcoming Schedule,
+        the Match desk and the identity gate all read that copy — so a name
+        corrected in the Address Book stayed wrong on every fixture until the
+        side was picked again. Linked sides only (`participantId`): a typed
+        name with no person behind it has nothing to follow. One batch for the
+        whole night. Run from `Participants.reproject_dependents`, before the
+        projection, so the boards and the fixtures agree.
+        """
+        entries: list[tuple] = []
+        for m, match in cls._all().items():
+            if not isinstance(match, dict):
+                continue
+            for t, side in (match.get("player") or {}).items():
+                pid = (side or {}).get("participantId") if isinstance(side, dict) else None
+                row = Participants.Get(pid) if pid else None
+                now = ((row or {}).get("identities") or {}).get("rioName") or ""
+                if now and now != (side.get("rioName") or ""):
+                    entries.append((f"match.{m}.player.{t}.rioName", now))
+        if entries:
+            await State.SetBatch(entries)
+            await State.Save()
 
     @classmethod
     async def project_all(cls) -> None:
@@ -729,7 +761,8 @@ class Match:
         return cls.games_played(m) >= cls.best_of(m)
 
     @classmethod
-    async def award_game(cls, m, winner_rio: str, game_id=None) -> int | None:
+    async def award_game(cls, m, winner_rio: str, game_id=None,
+                         score: tuple[int, int] | None = None) -> int | None:
         """Credit one series game to the side ``winner_rio`` sits on, mark the
         series decided if that reaches ``ceil(bestOf/2)``, then re-project so
         every bound board updates. Returns the credited side, or None when the
@@ -740,7 +773,13 @@ class Match:
         crediting: the same game then advances the series at most once per
         match (returns the previously credited side on a repeat), durably — the
         record is ``match.{m}.credited``, so a re-capture after a restart is
-        still a no-op. ``None`` skips the dedup for callers without an id."""
+        still a no-op. ``None`` skips the dedup for callers without an id.
+
+        ``score`` is the finished game's ``(winner runs, loser runs)``. It is
+        recorded as ``match.{m}.result`` (by side) — the one fact the series
+        count cannot say, and the one a Bo1's schedule row wants: in a Bo1 the
+        series reads 1-0 whatever the game was, so the RESULT is the score.
+        Last credited game wins; callers without a score leave it alone."""
         if game_id is not None:
             prior = (cls.get(m).get("credited") or {}).get(str(game_id))
             if prior is not None:
@@ -769,6 +808,10 @@ class Match:
         entries = [(f"match.{m}.series.{side}", wins)]
         if game_id is not None:
             entries.append((f"match.{m}.credited.{game_id}", side))
+        if score is not None:
+            other = 2 if side == 1 else 1
+            entries.append((f"match.{m}.result",
+                            {str(side): int(score[0]), str(other): int(score[1])}))
         # First side to clinch owns `decided`; a later dead-rubber game never
         # flips it (arithmetic, not last-writer).
         if wins >= cls._need(m) and _norm_side(cls.get(m).get("decided")) is None:
@@ -814,6 +857,12 @@ class Match:
         decided = _norm_side(match.get("decided"))
         if decided:
             entries.append((f"match.{m}.decided", 2 if decided == 1 else 1))
+        result = match.get("result") or {}
+        if result:
+            # The score is by side, so it travels with the player like the wins.
+            entries.append((f"match.{m}.result",
+                            {"1": result.get("2", result.get(2, 0)),
+                             "2": result.get("1", result.get(1, 0))}))
         await State.SetBatch(entries)
         await State.Save()
         await cls.project_match(m)

@@ -2387,7 +2387,8 @@
 
       <text x="1180" y="44" text-anchor="end" font-size="24" font-weight="700" letter-spacing="1.6" fill="#f5f5f8" font-family="Rajdhani" id="part=status maxw=220">7:15 PM</text>
     </g>
-  <g id="scaffold=preview-row-4"><g opacity="1" transform="translate(16,354)">
+
+    <g id="scaffold=preview-row-4"><g opacity="1" transform="translate(16,354)">
       <rect x="0" y="0" width="1208" height="72" rx="10" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
       <rect x="0" y="12" width="6" height="48" rx="3" fill="#E60012" />
 
@@ -2400,7 +2401,8 @@
 
       <text x="1180" y="44" text-anchor="end" font-size="24" font-weight="700" letter-spacing="1.6" fill="#f5f5f8" font-family="Rajdhani">7:15 PM</text>
     </g>
-  </g><g id="scaffold=preview-row-3"><g opacity="1" transform="translate(16,272)">
+
+    </g><g id="scaffold=preview-row-3"><g opacity="1" transform="translate(16,272)">
       <rect x="0" y="0" width="1208" height="72" rx="10" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
       <rect x="0" y="12" width="6" height="48" rx="3" fill="#E60012" />
 
@@ -2413,7 +2415,8 @@
 
       <text x="1180" y="44" text-anchor="end" font-size="24" font-weight="700" letter-spacing="1.6" fill="#f5f5f8" font-family="Rajdhani">7:15 PM</text>
     </g>
-  </g><g id="scaffold=preview-row-2"><g opacity="1" transform="translate(16,190)">
+
+    </g><g id="scaffold=preview-row-2"><g opacity="1" transform="translate(16,190)">
       <rect x="0" y="0" width="1208" height="72" rx="10" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
       <rect x="0" y="12" width="6" height="48" rx="3" fill="#E60012" />
 
@@ -2426,7 +2429,14 @@
 
       <text x="1180" y="44" text-anchor="end" font-size="24" font-weight="700" letter-spacing="1.6" fill="#f5f5f8" font-family="Rajdhani">7:15 PM</text>
     </g>
-  </g><g id="scaffold=meld-stages" fill="none" stroke="#00E5FF" stroke-opacity="0.75" stroke-width="1" stroke-dasharray="4 4"><rect id="scaffold=stage-resting" x="0" y="0" width="1240" height="124" rx="20" /><text id="scaffold=stage-resting-label" x="1235" y="12" text-anchor="end" font-family="Inter" font-size="9" fill="#00E5FF" fill-opacity="0.75" stroke="none">resting 1240x124</text></g></g>
+
+    </g>
+    <g opacity="1" transform="translate(16,514)" id="slot=section-template h=48 at=16,514 hidden">
+      <rect x="0" y="16" width="4" height="18" rx="2" fill="#E60012" />
+      <text x="16" y="32" font-size="20" font-weight="700" letter-spacing="3" style="text-transform:uppercase" fill="#f5f5f8" font-family="Rajdhani" fill-opacity="0.85" id="part=section-title maxw=1000">WINNERS</text>
+      <rect x="0" y="40" width="1208" height="1.5" fill="rgba(255,255,255,0.08)" />
+    </g>
+  <g id="scaffold=meld-stages" fill="none" stroke="#00E5FF" stroke-opacity="0.75" stroke-width="1" stroke-dasharray="4 4"><rect id="scaffold=stage-resting" x="0" y="0" width="1240" height="124" rx="20" /><text id="scaffold=stage-resting-label" x="1235" y="12" text-anchor="end" font-family="Inter" font-size="9" fill="#00E5FF" fill-opacity="0.75" stroke="none">resting 1240x124</text></g></g>
 <rect id="scaffold=bounds-schedule" x="0" y="0" width="1920" height="1080" fill="none" stroke="#FF00FF" stroke-width="2" stroke-dasharray="12 8" /></svg><text id="scaffold=label-callout" x="2160" y="4124" fill="#C9C9D6" font-family="Inter, sans-serif" font-size="28" font-weight="600">callout  ·  1920x1080</text><svg id="element=callout" x="2160" y="4142" width="1920" height="1248" viewBox="0 0 1920 1248" preserveAspectRatio="xMidYMid slice" style="--well:rgba(13,13,21,0.82);--accent-neutral:#ff3d4e"><rect id="scaffold=backdrop-callout" x="0" y="0" width="1920" height="1248" fill="#14141A" /><rect id="frame=1920x1080" x="0" y="0" width="1" height="1" opacity="0" />
 
   <defs>

@@ -170,7 +170,7 @@ describe('OVERRIDE_CAPABLE_TYPES', () => {
      */
     it('gives every themed type a theme stem, and the unthemed ones none', () => {
         const unthemed = OVERRIDE_CAPABLE_TYPES.filter(t => !THEME_ELEMENT[t]);
-        expect(unthemed.sort()).toEqual(['eventheader', 'playername', 'roster']);
+        expect(unthemed.sort()).toEqual(['eventheader', 'infotext', 'playername', 'roster']);
     });
 
     it('resolves the scoreboard’s stem from the source’s size', () => {
@@ -356,6 +356,7 @@ describe('overrideReaches', () => {
     const PAINTS_STROKE = {
         'scoreboard1/playername.html': 'playername-mount.js',
         'eventheader/eventheader.html': 'eventheader-mount.js',
+        'eventheader/infotext.html': 'infotext-mount.js',
     };
 
     it('declares a font border exactly where a mount paints one', () => {

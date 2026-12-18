@@ -51,8 +51,9 @@ export const DraftSide = memo(function DraftSide({ m, side, draft, className }) 
     useEffect(() => { if (selectedId) loadPeople(); }, [selectedId, loadPeople]);
     const personName = person?.display?.tag || person?.identities?.rioName || '';
     const name = pick ? (pick._name || pick.rioName) : (live.rioName || personName);
+    // A cleared side (empty participantId) is not "a person with no Rio ID".
     const noRioId = pick
-        ? !pick.rioName
+        ? !!pick.participantId && !pick.rioName
         : !!person && !person.identities?.rioName;
     const captain = draft.val(`player.${side}.captain`, live.captain || '');
     const port = draft.val(`player.${side}.port`, live.port ?? null);
@@ -65,6 +66,18 @@ export const DraftSide = memo(function DraftSide({ m, side, draft, className }) 
             label: `Match ${m} side ${side}: ${display}`,
             value: { participantId: row.id, rioName, _name: display },
             run: () => updateMatch(m, { player: { [side]: { participantId: row.id, rioName } } }),
+        });
+    };
+
+    // Back to TBD. An empty participantId + rioName is how the side is unset:
+    // PUT /match drops nulls, and every server reader treats an empty id as
+    // "no person linked". Captain and port are the loadout, and stay.
+    const onClear = () => {
+        stageOrRun({
+            key: `match:${m}:player.${side}.pick`,
+            label: `Match ${m} side ${side}: TBD`,
+            value: { participantId: '', rioName: '', _name: '' },
+            run: () => updateMatch(m, { player: { [side]: { participantId: '', rioName: '' } } }),
         });
     };
 
@@ -106,6 +119,7 @@ export const DraftSide = memo(function DraftSide({ m, side, draft, className }) 
                         value={name}
                         selectedId={selectedId}
                         onResolve={onPick}
+                        onClear={onClear}
                         placeholder="Pick participant…"
                         className={cn('h-10 rounded-md border-border/70 bg-muted/40 px-2.5 text-base',
                             name && 'font-semibold', noRioId && 'border-amber-500/50')}

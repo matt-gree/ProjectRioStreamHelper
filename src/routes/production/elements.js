@@ -669,6 +669,38 @@ export const ELEMENTS = [
         quickSettings: ['showHeader', 'showFooter'],
     },
     {
+        id: 'infotext',
+        boardParam: true,
+        // Like the Event Header: reads a board only for Phase and Round.
+        showWide: true,
+        name: 'Info Text',
+        // The Event Header's fields as one small source: whichever competition
+        // facts the producer picks (overlays.infotext.fields), drawn as a line
+        // or a stack. A second source saying something else wears a LOOK, whose
+        // own field list is what it draws — see lib/infotext-fields.js.
+        flavor: 'direct',
+        url: '/layout/eventheader/infotext.html',
+        width: 1200,
+        height: 120,
+        match: (url) => /\/layout\/eventheader\/infotext\.html/i.test(url),
+        quickFace: { rows: ['subject'] },
+    },
+    {
+        id: 'charimage',
+        boardParam: true,
+        name: 'Character Image',
+        // One character's art — a side's captain off the board (the Match
+        // desk's pick in the draft, the real captain once a game is live) or a
+        // hand-picked character, with an optional P1–P4 port badge. Like Info
+        // Text, each named LOOK is a source of its own ("Side 1 Captain").
+        flavor: 'direct',
+        url: '/layout/image/charimage.html',
+        width: 600,
+        height: 600,
+        match: (url) => /\/layout\/image\/charimage\.html/i.test(url),
+        quickFace: { rows: ['subject'] },
+    },
+    {
         id: 'hitvisualizer',
         name: 'Hit Visualizer',
         flavor: 'direct',
@@ -815,6 +847,16 @@ export const stageBodyFor = (el) => el.stageBody ?? el.id;
  * the panel reads its own value back. It simply never reaches an overlay.
  */
 export const settingsTypeOf = (el) => el?.settingsType ?? el?.id;
+
+/*
+ * Elements whose LOOK is the source's identity: an Info Text wearing "Bracket
+ * Link" IS the Bracket Link source, a Character Image wearing "Side 1 Captain"
+ * IS that. The rack titles them by the look (placements.js), the Add picker
+ * offers each look as a row (server/api/v1/layouts.py `_LOOK_SHELVES`), and the
+ * OBS source is NAMED after it — renaming the look renames the source
+ * (sources/sourcename.js).
+ */
+export const NAMED_BY_LOOK = new Set(['infotext', 'charimage']);
 
 /*
  * The `sizes` entry a variant tag names ('zs' → the Small row), or null.

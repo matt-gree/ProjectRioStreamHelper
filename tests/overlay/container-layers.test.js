@@ -166,9 +166,9 @@ describe('memberOffset — anchor plus nudge', () => {
     it('rides along on memberBox, which still never scales', () => {
         expect(memberBox([1920, 80], { width: 1920, height: 1080 }, { anchor: 'bottom' }))
             .toEqual({ fill: false, width: 1920, height: 80, left: 0, top: 1000 });
-        // An overflowing member fills; an offset cannot rescue it or shrink it.
-        expect(memberBox([1280, 720], { width: 960, height: 1080 }, { anchor: 'top' }))
-            .toEqual({ fill: true, overflow: true });
+        // An overflowing member keeps its size; the anchor picks what shows.
+        expect(memberBox([1280, 720], { width: 960, height: 1080 }, { anchor: 'top-left' }))
+            .toEqual({ fill: false, width: 1280, height: 720, overflow: true, left: 0, top: 0 });
     });
 });
 
@@ -184,16 +184,16 @@ describe('memberBox — native size, centered, never scaled', () => {
     });
 
     /*
-     * A member larger than its container is unrepresentable in the console
-     * (`fitsContainer` filters it out), but a source whose definition is gone
-     * measures its own page and can still produce one. Filling degrades
-     * gracefully instead of clipping it to a box it overflows.
+     * A container smaller than a member is the producer's choice now, so the
+     * member is CLIPPED at native size rather than filled — filling would hand
+     * its mount a smaller viewport, and a mount that fits its art to its
+     * viewport would scale it.
      */
-    it('fills instead of overflowing when the member is bigger than the container', () => {
+    it('clips at native size when the member is bigger than the container', () => {
         expect(memberBox([1280, 720], { width: 960, height: 1080 }))
-            .toEqual({ fill: true, overflow: true });
+            .toEqual({ fill: false, width: 1280, height: 720, overflow: true });
         // One axis is enough.
-        expect(memberBox([1280, 720], { width: 1280, height: 700 }).fill).toBe(true);
+        expect(memberBox([1280, 720], { width: 1280, height: 700 }).overflow).toBe(true);
     });
 
     it('fills for a member with no native size of its own', () => {
@@ -391,7 +391,7 @@ describe('createLayers — the cross-fade', () => {
         expect(css).toMatch(/justify-content: center/);
     });
 
-    it('fills the box for an overflowing member and says so once', async () => {
+    it('keeps an overflowing member at native size and says so once', async () => {
         const warn = vi.fn();
         const big = fakeMember([1920, 1080]);
         const h = host();
@@ -400,8 +400,8 @@ describe('createLayers — the cross-fade', () => {
             registry: { big: big.spec }, raf: now, warn,
         });
         await layers.show('big', { element: 'big' }, {});
-        expect(big.calls.box.classList.contains('fc-fill')).toBe(true);
-        expect(big.calls.box.style.width).toBe('');
+        expect(big.calls.box.classList.contains('fc-fill')).toBe(false);
+        expect(big.calls.box.style.width).toBe('1920px');
         expect(warn).toHaveBeenCalledTimes(1);
     });
 
@@ -521,5 +521,59 @@ describe('idle — the member that faded out stops working', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+/*
+ * ANCHORED BY WHAT IT DRAWS. A member's canvas is the most it could ever draw;
+ * a mount that knows its card's real edges reports them (`contentBox`) and the
+ * container places the canvas so that box lands where the anchor says.
+ */
+describe('a member anchored by its drawn box', () => {
+    // The Stat Bar with its roster band off: a 452×118 card at the top of its
+    // 452×174 canvas.
+    const BAR = [452, 174];
+    const CARD = { x: 0, y: 0, width: 452, height: 118 };
+
+    it('centres the card, not the canvas', () => {
+        expect(memberBox(BAR, { width: 452, height: 294 }, null, CARD))
+            .toEqual({ fill: false, width: 452, height: 174, left: 0, top: 88 });
+    });
+
+    it('can move inside a container exactly its canvas size', () => {
+        expect(memberBox(BAR, { width: 452, height: 174 }, { anchor: 'bottom' }, CARD))
+            .toMatchObject({ left: 0, top: 56 });
+        expect(memberBox(BAR, { width: 452, height: 174 }, { anchor: 'top', y: 4 }, CARD))
+            .toMatchObject({ top: 4 });
+    });
+
+    it('takes a margin inside the canvas into account', () => {
+        expect(memberBox([380, 294], { width: 400, height: 300 }, { anchor: 'top-left' },
+            { x: 2, y: 30, width: 376, height: 208 }))
+            .toMatchObject({ left: -2, top: -30 });
+    });
+
+    it('ignores a box outside the canvas and falls back to it', () => {
+        expect(memberBox(BAR, { width: 452, height: 294 }, null, { x: 0, y: 0, width: 500, height: 118 }))
+            .toEqual({ fill: false, width: 452, height: 174 });
+    });
+
+    it('re-places after each update, snapping first and gliding after', async () => {
+        let drawn = CARD;
+        const bar = fakeMember(BAR);
+        const mount = bar.spec.mount;
+        bar.spec.mount = (box, ctx, sel) => ({ ...mount(box, ctx, sel), contentBox: () => drawn });
+        const layers = createLayers({
+            host: host(), container: { width: 452, height: 294 },
+            registry: { bar: bar.spec }, raf: now,
+        });
+        await layers.show('bar', { element: 'bar' }, {});
+        expect(bar.calls.box.style.top).toBe('88px');
+        expect(bar.calls.box.classList.contains('fc-glide')).toBe(false);
+
+        drawn = { x: 0, y: 0, width: 452, height: 174 };   // the band opened
+        await layers.show('bar', { element: 'bar' }, {});
+        expect(bar.calls.box.style.top).toBe('60px');
+        expect(bar.calls.box.classList.contains('fc-glide')).toBe(true);
     });
 });

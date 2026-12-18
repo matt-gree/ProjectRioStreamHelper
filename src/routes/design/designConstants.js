@@ -1,3 +1,5 @@
+import { MSB_CHARACTER_IDS } from '../../data/msb';
+
 // Layout/overlay design-system constants.
 //
 // Extracted from layouts.jsx so they can be imported without pulling in the
@@ -262,6 +264,7 @@ export const LAYOUT_SETTINGS = {
          * progress.
          */
         { key: 'roleIcon', type: 'select', label: 'Bat / Glove Icon', description: 'A bat while this player is batting, a glove while they are fielding. Beside the prefix, it sits where the prefix goes even for a player without one (with Prefix Position Off, it moves beside the name). Shows only during a game.', options: [{ value: 'off', label: 'Off' }, { value: 'nameLeft', label: 'Left of Name' }, { value: 'nameRight', label: 'Right of Name' }, { value: 'tagLeft', label: 'Left of Prefix' }, { value: 'tagRight', label: 'Right of Prefix' }], defaultValue: 'off' },
+        { key: 'roleIconMirror', type: 'switch', showWhen: { key: 'roleIcon', isNot: 'off' }, label: 'Mirror Sides', description: 'The position above is side 1’s; side 2 takes the opposite edge, so Left of Name puts both icons on the outside of a mirrored pair.', defaultValue: false },
     ],
     teamlogo: [],
     /*
@@ -321,6 +324,7 @@ export const LAYOUT_SETTINGS = {
         // with the overflow line) and an eleventh would crowd the frame.
         // Anything over the cap becomes the "+N more" line, which is why the
         // number is safe to turn down as well as up.
+        { key: 'splitOrders', type: 'switch', label: 'Split by Running Order', description: 'With two or more running orders, draw each under its own header (the order\u2019s title) instead of one list.', defaultValue: true },
         { key: 'maxRows', type: 'number-override', label: 'Rows Shown', description: 'How many matches the board draws before it folds the rest into a "+N more" line', defaultValue: 6, min: 1, max: 10, step: 1 },
     ],
     // Matchup History. The theme lays its cards out for a full five; with fewer
@@ -475,6 +479,32 @@ export const LAYOUT_SETTINGS = {
         // than stretching the width of its column.
         { key: 'separator',     group: 'Both bands', type: 'text',   label: 'Field Separator', description: 'Character drawn between fields in a row', defaultValue: '◆', placeholder: '◆', short: true },
     ],
+    // Info Text — chosen competition facts as plain text. Its FIELD LIST is
+    // `overlays.infotext.fields`, authored on the stage panel's ribbon rather
+    // than as a row here (public/layout/lib/infotext-fields.js); per source it
+    // is a LOOK's own list, which is how two sources say two different things.
+    infotext: [
+        { key: 'arrange',       type: 'select', label: 'Arrange', description: 'All fields on one line, or one field per line', options: [{ value: 'line', label: 'Line' }, { value: 'stack', label: 'Stack' }], defaultValue: 'line' },
+        { key: 'align',         type: 'select', label: 'Align', description: 'Where the text sits across the source', options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }], defaultValue: 'center' },
+        { key: 'fontSize',      type: 'number-override', label: 'Font Size', description: 'Type size in pixels; shrinks only when the source is too small to hold it', defaultValue: 40, min: 12, max: 160, step: 1, suffix: 'px' },
+        { key: 'separator',     type: 'text', label: 'Field Separator', description: 'Character drawn between fields on one line', defaultValue: '◆', placeholder: '◆', short: true, showWhen: { key: 'arrange', is: 'line' } },
+        { key: 'uppercase',     type: 'switch', label: 'Uppercase', description: 'Draw every field in capitals', defaultValue: false },
+        { key: 'letterSpacing', type: 'number-override', label: 'Letter Spacing', description: 'Extra space between letters, in pixels', defaultValue: 0, min: -10, max: 40, step: 0.5, suffix: 'px' },
+        { key: 'bgStyle',       type: 'select', label: 'Background', description: 'Optional plate behind the text, in the palette card colour', options: [{ value: 'none', label: 'None' }, { value: 'bar', label: 'Bar' }], defaultValue: 'none' },
+    ],
+    // Character Image — WHO it draws is a setting, so each named look is its own
+    // source ("Side 1 Captain"), as with Info Text. See lib/charimage-mount.js.
+    charimage: [
+        { key: 'subject',     type: 'select', label: 'Shows', description: 'A side’s captain from this board — the Match desk’s pick during the draft, the real captain once a game is live — or a character you pick', options: [{ value: 'captain', label: 'Side’s Captain' }, { value: 'manual', label: 'Pick a Character' }], defaultValue: 'captain' },
+        { key: 'side',        type: 'select', label: 'Side', description: 'Whose captain', options: [{ value: '1', label: 'Side 1' }, { value: '2', label: 'Side 2' }], defaultValue: '1', showWhen: { key: 'subject', is: 'captain' } },
+        { key: 'character',   type: 'select', label: 'Character', description: 'The character to show', options: [{ value: '', label: '—' }, ...Object.keys(MSB_CHARACTER_IDS).map(n => ({ value: n, label: n }))], defaultValue: '', showWhen: { key: 'subject', is: 'manual' } },
+        { key: 'art',         type: 'select', label: 'Art', description: 'Captain Render uses the captain pack and falls back to the full-body render for anyone who is not a captain', options: [{ value: 'captain', label: 'Captain Render' }, { value: 'render', label: 'Full Body' }, { value: 'icon', label: 'Portrait' }], defaultValue: 'captain' },
+        { key: 'flip',        type: 'switch', label: 'Flip', description: 'Mirror the art left to right — so two captains can face each other', defaultValue: false },
+        { key: 'anchor',      type: 'select', label: 'Anchor', description: 'Where the art sits when it does not fill the source', options: [{ value: 'center', label: 'Center' }, { value: 'bottom', label: 'Bottom' }], defaultValue: 'center' },
+        { key: 'portBadge',   type: 'select', label: 'Port Badge', description: 'P1–P4 in the controller port’s colour, for the side’s port. Draft Only hides it once a game is on the board. A picked character has no side, so no badge.', options: [{ value: 'off', label: 'Off' }, { value: 'draft', label: 'Draft Only' }, { value: 'always', label: 'Always' }], defaultValue: 'off' },
+        { key: 'badgeCorner', type: 'select', label: 'Badge Corner', description: 'Which corner the port badge sits in', options: [{ value: 'topLeft', label: 'Top Left' }, { value: 'topRight', label: 'Top Right' }, { value: 'bottomLeft', label: 'Bottom Left' }, { value: 'bottomRight', label: 'Bottom Right' }], defaultValue: 'topLeft', showWhen: { key: 'portBadge', isNot: 'off' } },
+        { key: 'badgeSize',   type: 'number-override', label: 'Badge Size', description: 'Height of the port badge in pixels', defaultValue: 48, min: 16, max: 200, step: 1, suffix: 'px', showWhen: { key: 'portBadge', isNot: 'off' } },
+    ],
 };
 
 /**
@@ -625,7 +655,7 @@ export const OVERRIDE_CAPABLE_TYPES = [
     'commentary', 'lowerthird', 'matchup', 'playerplates', 'schedule', 'ticker',
     // Unconditional — no theme SVG exists for these, so the palette is the only
     // thing that styles them under every package.
-    'eventheader', 'playername', 'roster',
+    'eventheader', 'infotext', 'playername', 'roster',
 ];
 
 // ── Global design keys eligible for per-layout override ──
@@ -768,7 +798,7 @@ const OVERRIDE_READ_TYPES = {
     textStrokeWidth: null,
     textStrokeColor: null,
     textShadowColor: null,
-    cardBg: ['scoreboard', 'eventheader', 'statsbar', 'statscard'],
+    cardBg: ['scoreboard', 'eventheader', 'infotext', 'statsbar', 'statscard'],
     borderColor: ['scoreboard', 'statsbar', 'statscard'],
     borderRadius: [],
     borderWidth: ['scoreboard', 'statsbar', 'statscard'],

@@ -202,7 +202,7 @@ export const GROUP_LABELS = {
     // The Scorecard is the scoreboard's vertical form, not a shelf of its own —
     // a heading over one row is a second name for that row.
     scorecard: 'Scoreboard',
-    shared: 'Shared containers',
+    shared: 'Containers',
     commentary: 'Talent',
     playerplates: 'Talent',
     matchup: 'Talent',
@@ -217,6 +217,10 @@ export const GROUP_LABELS = {
     postgame: 'Post-game',
     schedule: 'Schedule',
     eventheader: 'Event Header',
+    // Info Text and each of its looks (server/api/v1/layouts.py _info_text_layouts).
+    text: 'Text',
+    // Character Image and each of its looks (the same per-look rows).
+    image: 'Images',
     controller: 'Controller',
     ungrouped: 'Other',
 };
@@ -230,8 +234,8 @@ export const GROUP_LABELS = {
  * catalog order.
  */
 const GROUP_ORDER = [
-    'Scoreboard', 'Shared containers', 'Talent', 'Break',
-    'Rotators', 'Event Header', 'Schedule', 'Hit Visualizer', 'Post-game',
+    'Scoreboard', 'Containers', 'Talent', 'Break',
+    'Rotators', 'Event Header', 'Text', 'Images', 'Schedule', 'Hit Visualizer', 'Post-game',
     'Bracket', 'Controller', 'Other',
 ];
 

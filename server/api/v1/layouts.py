@@ -168,6 +168,12 @@ _STANDALONE_DISPLAY_NAMES = {
     # (overlays.eventheader.message), the rest tournamentInfo and the bound
     # match. Blank fields drop out and the rest re-center.
     "eventheader/eventheader": "Event Header",
+    # Info Text: the Event Header's fields as one small source, its field
+    # list per source through a Look (overlays.infotext.fields).
+    "eventheader/infotext": "Info Text",
+    # Character Image: one character's art — a side's captain off the board, or
+    # a hand-picked character — per source through a Look, like Info Text.
+    "image/charimage": "Character Image",
 }
 
 
@@ -221,6 +227,38 @@ def _container_layouts(base: str) -> list[dict]:
         if supported is not None:
             entry["supportedSettings"] = supported
         rows.append(entry)
+    return rows
+
+
+_TEXT_GROUP = "text"
+
+# Elements whose LOOKS are named sources (see _info_text_layouts): each gets a
+# shelf of its own in the Add picker, the Main row then one row per look.
+# Mirrors NAMED_BY_LOOK in src/routes/production/sources/placements.js.
+_LOOK_SHELVES = {"infotext": _TEXT_GROUP, "charimage": "image"}
+
+
+def _info_text_layouts(base_entry: dict) -> list[dict]:
+    """One Add-picker row per Info Text LOOK, after the plain (Main) row.
+
+    For this element a look is a named source — "Competition Title", "Bracket
+    Link" — carrying its own field list and styling (`overlays.infotext.looks.
+    {id}` = name + values), worn with `?look={id}`. So it is something a
+    producer adds, not an Info Text they then re-point; named, like a
+    container's row, so the OBS input Add creates carries the look's name too.
+    """
+    looks = Settings.Get(f"overlays.{base_entry['type']}.looks", {}) or {}
+    rows = []
+    for lid, look in looks.items():
+        if not isinstance(look, dict):
+            continue
+        sep = "&" if "?" in base_entry["url"] else "?"
+        rows.append({
+            **base_entry,
+            "name": str(look.get("name") or "Look"),
+            "url": f"{base_entry['url']}{sep}look={lid}",
+            "look": lid,
+        })
     return rows
 
 
@@ -288,6 +326,12 @@ async def list_layouts(request: Request):
                     layouts.append(entry)
             else:
                 display = _STANDALONE_DISPLAY_NAMES.get(f"{group}/{f.stem}", f.stem)
+                # Info Text has its own shelf (the file lives beside the Event
+                # Header only because it shares that element's field sources),
+                # and each of its LOOKS is a row of its own on it — see
+                # _info_text_layouts.
+                if layout_type in _LOOK_SHELVES:
+                    group = _LOOK_SHELVES[layout_type]
                 entry = {
                     "group": group,
                     "name": display,
@@ -300,5 +344,7 @@ async def list_layouts(request: Request):
                 if supported is not None:
                     entry["supportedSettings"] = supported
                 layouts.append(entry)
+                if layout_type in _LOOK_SHELVES:
+                    layouts.extend(_info_text_layouts(entry))
 
     return ORJSONResponse(layouts)

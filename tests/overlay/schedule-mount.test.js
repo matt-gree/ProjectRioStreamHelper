@@ -141,6 +141,15 @@ describe('the status column', () => {
  * small cell, and which of the three it says is a progression, not a choice.
  */
 describe('plateFor', () => {
+    it('shows a played Bo1\'s game score, not its 1–0 series count', () => {
+        expect(plateFor(match({ format: { bestOf: 1 }, series: { 1: 1, 2: 0 }, result: { 1: 7, 2: 3 } }))).toBe('7–3');
+        expect(plateFor(match({ format: { bestOf: 1 }, series: { 1: 0, 2: 1 }, result: { 1: 2, 2: 9 } }))).toBe('2–9');
+        // No recorded score (credited by hand) → the series count, as before.
+        expect(plateFor(match({ format: { bestOf: 1 }, series: { 1: 1, 2: 0 } }))).toBe('1–0');
+        // A longer series keeps its series count whatever the last game was.
+        expect(plateFor(match({ format: { bestOf: 3 }, series: { 1: 1, 2: 0 }, result: { 1: 7, 2: 3 } }))).toBe('1–0');
+    });
+
     it('prefers a series score once there is one', () => {
         expect(plateFor(match({ series: { 1: 2, 2: 1 } }))).toBe('2–1');
         expect(plateFor(match({ series: { '1': 0, '2': 3 } }))).toBe('0–3');
@@ -237,4 +246,54 @@ describe('the theme declares the card arithmetic', () => {
             expect(tallest).toBeLessThan(1040);
         });
     }
+});
+
+/*
+ * SPLIT BY RUNNING ORDER: with two or more orders that have something to show,
+ * each order's run of rows gets a header naming it, and each order has its own
+ * UP NEXT — a board draws from one order.
+ */
+describe('scheduleRows split by running order', () => {
+    const twoOrders = (over = {}) => ({
+        schedule: {
+            queue: [1, 2, 3, 4],
+            queues: [
+                { id: 'w', title: 'Winners', matches: [1, 2] },
+                { id: 'l', title: '', matches: [3, 4] },
+            ],
+        },
+        match: { 1: match(), 2: match(), 3: match(), 4: match(), ...over },
+    });
+
+    it('names each order above its rows, untitled ones by position', () => {
+        const r = scheduleRows(twoOrders());
+        expect(r.sections).toEqual([
+            { id: 'w', title: 'Winners', count: 2 },
+            { id: 'l', title: 'Order 2', count: 2 },
+        ]);
+        expect(r.rows.map(x => x.section)).toEqual(['w', 'w', 'l', 'l']);
+        expect(r.rows.map(x => x.status)).toEqual(['UP NEXT', '', 'UP NEXT', '']);
+    });
+
+    it('stays one list when switched off, or when only one order has rows', () => {
+        const off = scheduleRows(twoOrders(), { splitOrders: false });
+        expect(off.sections).toEqual([]);
+        expect(off.rows.map(x => x.status)).toEqual(['UP NEXT', '', '', '']);
+        const onePlayed = scheduleRows(twoOrders({ 1: match({ decided: 1 }), 2: match({ decided: 2 }) }));
+        expect(onePlayed.sections).toEqual([]);
+        expect(onePlayed.rows.map(x => x.id)).toEqual([3, 4]);
+    });
+
+    it('caps across orders, and counts only the sections it drew', () => {
+        const r = scheduleRows(twoOrders(), { maxRows: 2 });
+        expect(r.rows.map(x => x.id)).toEqual([1, 2]);
+        expect(r.sections).toEqual([{ id: 'w', title: 'Winners', count: 2 }]);
+        expect(r.hidden).toBe(2);
+    });
+
+    it('is offered on the stage panel, declared by the layout', () => {
+        const html = readFileSync('public/layout/schedule/schedule.html', 'utf8');
+        expect(html).toMatch(/content="[^"]*\bsplitOrders\b/);
+        expect(DEFAULTS.splitOrders).toBe(true);
+    });
 });

@@ -98,6 +98,8 @@ function displayParams(settings, team) {
 
 const PORT_KEY = (sb, team) => `score.${sb}.player.${team}.port`;
 const NAME_KEY = (sb, team) => `score.${sb}.player.${team}.rioName`;
+const MATCH_KEY = (sb) => `score.${sb}.match`;
+const MATCH_PORT_KEY = (m, team) => `match.${m}.player.${team}.port`;
 
 /*
  * A CPU SIDE HAS NO CONTROLLER. Project Rio names the computer's side exactly
@@ -157,7 +159,17 @@ export function mountController({ host, sb = 1, team = 1, portOverride = null })
         if (portOverride != null && !Number.isNaN(portOverride)) return portOverride;
         if (isCpuSide(OverlayBase.deepGet(state, nameKey))) return null;
         const p = OverlayBase.deepGet(state, key);
-        return (typeof p === 'number') ? p : null;
+        if (typeof p === 'number') return p;
+        // THE BOUND MATCH'S PORT IS THE FALLBACK, NOT ONLY A PRE-GAME STAND-IN.
+        // The board's port is the feed's, and an API board's feed has none
+        // (a completed game clears it), so on a board that is not carrying the
+        // local HUD the key is empty for the whole game. The Match desk's Port
+        // is the producer's own statement of the same fact, and a bound match
+        // seats its sides on the board's sides, so side T is side T in both.
+        const m = OverlayBase.deepGet(state, MATCH_KEY(sb));
+        if (m == null || m === '') return null;
+        const mp = OverlayBase.deepGet(state, MATCH_PORT_KEY(m, team));
+        return (typeof mp === 'number') ? mp : null;
     }
 
     async function update(state) {
@@ -230,5 +242,12 @@ export function mountController({ host, sb = 1, team = 1, portOverride = null })
         wrap.remove();
     }
 
-    return { update, dispose, shouldRender: (k) => k === key || k === nameKey };
+    const matchKey = MATCH_KEY(sb);
+    const matchPortTail = `.player.${team}.port`;
+    return {
+        update,
+        dispose,
+        shouldRender: (k) => k === key || k === nameKey || k === matchKey
+            || (k.startsWith('match.') && k.endsWith(matchPortTail)),
+    };
 }

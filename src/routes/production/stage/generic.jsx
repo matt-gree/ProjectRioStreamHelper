@@ -6,6 +6,7 @@ import { StatusLine, ToggleRow, KIT_SECTION } from '../kit';
 import { setSourceVisibility, useDisplayedEnabled } from '../board/bindings';
 import { useContainerOf, useMemberScope } from '../containers/containers';
 import { boardOfUrl } from '../../../lib/obs-binding';
+import { slotOf } from '../sources/placements';
 import { PostgameCalloutPicker, PostgameVsPicker } from '../containers/feed-pickers';
 
 /*
@@ -167,7 +168,7 @@ export const FedStage = memo(function FedStage({ element, placement }) {
     // The container's frame of reference, taken from the ROW's container — a
     // scoped member sits on several rosters, so a lookup from the element is a
     // coin flip between a mirrored pair's two sides.
-    const { scoreboard } = useMemberScope(element, placement?.slot);
+    const { scoreboard } = useMemberScope(element, slotOf(placement));
     return (
         <>
             <FeedContentPicker element={element} scoreboard={scoreboard} />
