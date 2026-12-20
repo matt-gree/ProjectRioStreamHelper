@@ -47,7 +47,7 @@ From the release branch's worktree:
    git tag -a vX.Y.Z -m "PRSH X.Y.Z" origin/main
    git push origin vX.Y.Z
    ```
-   `verify-version` fails the run before building if the tag and `git describe` disagree.
+   `verify-version` fails the run before building if the tag and the resolved version disagree. The commit now carries both `vX.Y.Z` and its last prerelease tag, and `freeze-version.py` resolves an exactly-tagged commit to its highest version tag, so the release wins.
 6. **Check what shipped.** `gh release view vX.Y.Z`: it is marked Latest, carries the three assets (`PRSH-macOS-arm64.zip`, `PRSH-macOS-x86_64.zip`, `PRSH-Setup.exe`) under **exactly those names**, because `server/updater.py` looks them up by name, and the body is the notes file.
 7. **Tidy.** Delete the release branch and any feature branches it absorbed, close their PRs as merged, and open the next release branch from `main` when work starts on it.
 

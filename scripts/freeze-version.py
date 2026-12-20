@@ -34,6 +34,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +42,44 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FROZEN_PATH = REPO_ROOT / "server" / "_version.py"
 FALLBACK_VERSION = "0.0.0-dev"
+
+
+_VERSION_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-(.+))?")
+
+
+def _version_rank(tag: str) -> tuple | None:
+    """Sort key for a vX.Y.Z[-pre] tag, or None for anything else.
+
+    A release ranks above every prerelease of the same X.Y.Z, and prereleases
+    compare by their numeric parts so prerelease.10 follows prerelease.9.
+    """
+    m = _VERSION_TAG.fullmatch(tag)
+    if not m:
+        return None
+    core = tuple(int(g) for g in m.groups()[:3])
+    pre = m.group(4)
+    if pre is None:
+        return (*core, 1, ())
+    parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
+    return (*core, 0, parts)
+
+
+def _best_exact_tag(repo: Path = REPO_ROOT) -> str | None:
+    """The highest version tag on HEAD itself, or None if HEAD has none."""
+    try:
+        out = subprocess.run(
+            ["git", "tag", "--points-at", "HEAD"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    if out.returncode != 0:
+        return None
+    ranked = [(r, t) for t in out.stdout.split() if (r := _version_rank(t)) is not None]
+    return max(ranked)[1] if ranked else None
 
 
 def _git_describe(repo: Path = REPO_ROOT) -> str | None:
@@ -62,6 +101,19 @@ def _git_describe(repo: Path = REPO_ROOT) -> str | None:
     desc = out.stdout.strip()
     if not desc:
         return None
+    # A release fast-forwards main onto the commit its last prerelease was
+    # tagged on (RELEASING.md), so that commit carries both v2.1.0 and
+    # v2.1.0-prerelease.2. Which one `describe` names is an accident: it
+    # prefers annotated tags, and actions/checkout re-fetches the tag that
+    # triggered a run as a LIGHTWEIGHT one, so in CI the final release
+    # described itself as its own prerelease and verify-version refused it.
+    # On a clean, exactly-tagged commit the highest version wins instead, and
+    # a release outranks its prereleases.
+    if not desc.endswith("-dirty"):
+        best = _best_exact_tag(repo)
+        if best:
+            desc = best
+    # Strip a leading "v" only when the tag prefix actually matches a
     # Strip a leading "v" only when the tag prefix actually matches a
     # version-looking string ("v1.2.3" or "v1.2.3-…"); leave plain SHAs alone.
     if desc.startswith("v") and len(desc) > 1 and desc[1].isdigit():
