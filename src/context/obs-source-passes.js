@@ -4,13 +4,16 @@
  * one that would otherwise be missed:
  *
  *   repairSourceAddresses   a URL that no longer reaches PRSH gets one that does
+ *   reloadDeadSources       a source that loaded while PRSH was down is reloaded
  *   upgradeRetiredNames     a name in a retired form gets today's
  *   upgradeRetiredCanvases  a source at an outgrown canvas is offered a resize
  *   followUrlWithName       a name PRSH gave follows the URL it describes
  *
- * The first three run in that order after every connect (obs.jsx).
+ * The first four run after every connect (obs.jsx); the first two also on
+ * every PRSH reconnect (socket.jsx).
  */
 import { checkObsSources, obsHostSetting } from '../lib/obs-reach';
+import { deadSources, pageKey } from '../lib/obs-pages';
 import { notifications } from '../lib/notify';
 import { upgradeRetiredCanvas } from '../routes/production/sources/canvas-migrate';
 import { renameForLook, renameForUrl, upgradeRetiredName } from '../routes/production/sources/sourcename';
@@ -81,6 +84,118 @@ export async function repairSourceAddresses(gen = session.generation) {
             message: 'OBS is on another computer and LAN access is off. Turn on LAN access on the Connections tab and restart PRSH.',
         });
     }
+}
+
+/*
+ * THE DEAD-SOURCE RELOAD — every PRSH browser source that should have a page
+ * loaded and has none is refreshed, exactly as the producer used to by hand.
+ *
+ * A source that loads while PRSH is not listening gets Chromium's error page,
+ * and OBS never retries a failed top-level load — so OBS opened before PRSH, a
+ * PRSH restart or update, or an animated (`shutdown`) source cut to while PRSH
+ * was down all left a blank source that stayed blank after PRSH came back.
+ * Proven against the producer's OBS logs: every `chrome-error://chromewebdata/`
+ * load there falls inside a window PRSH was not listening.
+ *
+ * The server knows which overlay pages are live inside OBS (each registers on
+ * its socket, server/overlay_pages.py); `deadSources` (lib/obs-pages.js) names
+ * the inputs with no page behind them. Runs on every OBS connect and every
+ * PRSH reconnect (socket.jsx) — the two moments a dead source can first be
+ * seen from here, and the second is the one that cures a PRSH restart.
+ *
+ * GRACE first, because both triggers fire while healthy pages are still
+ * arriving: OBS's websocket comes up before its browser sources finish
+ * loading, and after a PRSH restart the console's socket can reconnect before
+ * every overlay's backoff (2s max, overlay-base.js) brings it back. Calling a
+ * page dead early only costs a blink, but a blink on air is a real cost, so the
+ * grace is generous and a source reloaded here is not reloaded again for a
+ * while. One run at a time; a trigger mid-run asks for one more pass.
+ */
+const RELOAD_GRACE_MS = 8000;
+const RELOAD_COOLDOWN_MS = 30000;
+const reloadedAt = new Map();
+let reloadRun = null;
+let reloadAgain = false;
+
+export function reloadDeadSources({ graceMs = RELOAD_GRACE_MS } = {}) {
+    if (reloadRun) {
+        reloadAgain = true;
+        return reloadRun;
+    }
+    reloadRun = (async () => {
+        do {
+            reloadAgain = false;
+            await new Promise(r => setTimeout(r, graceMs));
+            if (!session.client) break;
+            await reloadDeadOnce(session.generation);
+        } while (reloadAgain);
+    })().finally(() => { reloadRun = null; });
+    return reloadRun;
+}
+
+async function reloadDeadOnce(gen) {
+    let inputs;
+    try {
+        ({ inputs } = await session.client.call('GetInputList', { inputKind: 'browser_source' }));
+    } catch {
+        return;
+    }
+    const candidates = [];
+    for (const { inputName } of inputs || []) {
+        if (gen !== session.generation) return;
+        const settings = await inputSettingsFor(inputName, gen);
+        const url = settings?.url;
+        if (!url || !isPrshUrl(url) || !pageKey(url)) continue;
+        // obs-websocket reports only non-default settings, and obs-browser's
+        // default is no shutdown.
+        const shutdown = settings.shutdown === true;
+        let showing = true;
+        if (shutdown) {
+            try {
+                ({ videoShowing: showing } = await session.client.call('GetSourceActive', { sourceName: inputName }));
+            } catch {
+                continue;
+            }
+        }
+        candidates.push({ inputName, url, shutdown, showing });
+    }
+    if (!candidates.length || gen !== session.generation) return;
+    let live;
+    try {
+        const r = await fetch('/api/v1/overlays/pages');
+        if (!r.ok) return;
+        live = await r.json();
+    } catch {
+        return;
+    }
+    if (gen !== session.generation) return;
+    const now = Date.now();
+    const dead = deadSources(candidates, live.pages, live.port)
+        .filter(name => now - (reloadedAt.get(name) || 0) > RELOAD_COOLDOWN_MS);
+    let reloaded = 0;
+    for (const inputName of dead) {
+        try {
+            await session.client.call('PressInputPropertiesButton', { inputName, propertyName: 'refreshnocache' });
+            reloadedAt.set(inputName, now);
+            reloaded++;
+        } catch { /* removed meanwhile */ }
+    }
+    if (reloaded) {
+        console.info('[OBS] reloaded PRSH sources with no page loaded:', dead);
+        notifications.show({
+            id: 'source-reloads',
+            color: 'green',
+            message: `Reloaded ${reloaded} PRSH source${reloaded === 1 ? '' : 's'} in OBS that `
+                + `${reloaded === 1 ? 'was' : 'were'} blank — ${reloaded === 1 ? 'it' : 'they'} had tried to load while PRSH wasn't running.`,
+        });
+    }
+}
+
+/* Test seam: forget the cooldown and any run in flight. */
+export function resetDeadSourceReloads() {
+    reloadedAt.clear();
+    reloadRun = null;
+    reloadAgain = false;
 }
 
 /*

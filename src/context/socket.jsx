@@ -286,13 +286,19 @@ export const SocketProvider = ({children}) => {
     /*
      * PRSH came back (a RE-connect): a restart may have changed its LAN bind or
      * port, and the console's OBS connection outlives it, so OBS's own connect
-     * hook never re-runs — ask for the source-address repair here. The first
-     * connect is skipped: OBS connects after it and runs the repair itself.
+     * hook never re-runs — ask for the source-address repair here. And any
+     * source OBS (re)loaded while PRSH was down is sitting on Chromium's error
+     * page, which OBS never retries — reload those. The first connect is
+     * skipped: OBS connects after it and runs both itself.
      */
     useEffect(() => {
         let seen = false;
         const onConnect = () => {
-            if (seen) useObsStore.getState().repairSourceAddresses();
+            if (seen) {
+                const obs = useObsStore.getState();
+                obs.repairSourceAddresses();
+                obs.reloadDeadSources();
+            }
             seen = true;
         };
         socket.on('connect', onConnect);

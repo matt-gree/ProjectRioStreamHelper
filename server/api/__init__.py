@@ -27,6 +27,7 @@ from server.api.v1 import (
     design,
     invariants,
     network,
+    overlays,
     update,
 )
 
@@ -52,6 +53,7 @@ router_v1.include_router(announcements.router)
 router_v1.include_router(update.router)
 router_v1.include_router(logs.router)
 router_v1.include_router(network.router)
+router_v1.include_router(overlays.router)
 router_v1.include_router(assets.router)
 router_v1.include_router(visualizer.router)
 router_v1.include_router(participants.router)

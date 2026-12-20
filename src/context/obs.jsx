@@ -12,7 +12,8 @@ import {
 } from './obs-session';
 import { reconcileOnConnect, renameEverywhere, replayRenames } from './obs-renames';
 import {
-    followUrlWithName, renameSourcesForLook, repairSourceAddresses, upgradeRetiredCanvases, upgradeRetiredNames,
+    followUrlWithName, reloadDeadSources, renameSourcesForLook, repairSourceAddresses, upgradeRetiredCanvases,
+    upgradeRetiredNames,
 } from './obs-source-passes';
 import {
     renderedSize, sizeMatchTransform, redrawPlan, rescaleForSource, reshapePatch, isCropped, stretchOf,
@@ -488,6 +489,9 @@ export const useObsStore = create((set) => ({
     // Re-run the address repair (PRSH's socket reconnecting: a restart may
     // have changed its LAN bind or port while OBS stayed connected).
     repairSourceAddresses: () => (useObsStore.getState().status === 'connected' ? repairSourceAddresses() : null),
+    // Reload any PRSH source sitting on Chromium's error page (PRSH's socket
+    // reconnecting: a source OBS loaded while PRSH was down never retries).
+    reloadDeadSources: () => (useObsStore.getState().status === 'connected' ? reloadDeadSources() : null),
     // A look named its sources (Info Text, Character Image) and was renamed.
     renameSourcesForLook: (lookId, from, to) => (
         useObsStore.getState().status === 'connected' ? renameSourcesForLook(lookId, from, to) : Promise.resolve(0)
@@ -715,6 +719,10 @@ export const useObsStore = create((set) => ({
             repairSourceAddresses(myGen)
                 .then(() => upgradeRetiredNames(myGen))
                 .then(() => upgradeRetiredCanvases(myGen));
+            // Independent of the chain above (it waits out a grace period of
+            // its own): any source that loaded while PRSH was down is still on
+            // Chromium's error page, which OBS never retries.
+            reloadDeadSources();
         } catch (e) {
             // A timed-out handshake leaves a socket still trying: drop it so it
             // can't land later behind the store's back. Events are already

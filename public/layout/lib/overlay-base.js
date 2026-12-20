@@ -509,8 +509,32 @@
       });
     }
 
-    // SocketIO connection
-    const socket = io(BASE_URL, { transports: ['websocket', 'polling'] });
+    /*
+     * SocketIO connection.
+     *
+     * `auth` says which page this is and whether it runs INSIDE OBS
+     * (`window.obsstudio`, injected by obs-browser before any script). The
+     * server keeps the OBS ones as the list of sources that really did load
+     * (server/overlay_pages.py), and the console reloads any PRSH source that
+     * has none — the cure for a source that tried to load while PRSH was down
+     * and is sitting on Chromium's error page, which OBS never retries and
+     * nothing in a page that never arrived can fix (`reloadDeadSources`,
+     * src/context/obs-source-passes.js). Read per handshake, so a reconnect
+     * re-registers.
+     *
+     * `reconnectionDelayMax` is 2s, not socket.io's 5s: the server is local,
+     * so a long backoff only lengthens the time a restarted PRSH spends
+     * missing this page — and the console's reload pass waits out a grace
+     * period sized against it before calling a page dead.
+     */
+    const socket = io(BASE_URL, {
+      transports: ['websocket', 'polling'],
+      reconnectionDelayMax: 2000,
+      auth: (cb) => cb({
+        page: window.location.pathname + window.location.search,
+        obs: !!window.obsstudio,
+      }),
+    });
 
     /*
      * The snapshot is a ROUND TRIP, and PRSH pushes throughout it. `refill`
