@@ -141,19 +141,21 @@ jobs:
           echo "${{ github.workspace }}/venv-x86/bin" >> $GITHUB_PATH
 
       # ── Install Python dependencies ──
+      # build-constraints.txt holds the pins that keep a platform building
+      # (each with its reason); the same set goes into every artifact.
       - name: Install Python dependencies (native)
         if: matrix.arch != 'x86_64'
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          pip install . pyinstaller
+          pip install . pyinstaller -c build-constraints.txt
 
       - name: Install Python dependencies (x86_64)
         if: matrix.arch == 'x86_64'
         shell: bash
         run: |
           arch -x86_64 python -m pip install --upgrade pip
-          arch -x86_64 pip install . pyinstaller
+          arch -x86_64 pip install . pyinstaller -c build-constraints.txt
 
       - name: Install macOS tray backend
         if: runner.os == 'macOS' && matrix.arch != 'x86_64'

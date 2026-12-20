@@ -51,6 +51,10 @@ From the release branch's worktree:
 6. **Check what shipped.** `gh release view vX.Y.Z`: it is marked Latest, carries the three assets (`PRSH-macOS-arm64.zip`, `PRSH-macOS-x86_64.zip`, `PRSH-Setup.exe`) under **exactly those names**, because `server/updater.py` looks them up by name, and the body is the notes file.
 7. **Tidy.** Delete the release branch and any feature branches it absorbed, close their PRs as merged, and open the next release branch from `main` when work starts on it.
 
+## When a build breaks on a dependency
+
+The builds `pip install .` with nothing locked, so a dependency's new release can break a platform overnight. 2.1.0's first prerelease failed on macOS x86_64 because caio 1.0.0 stopped shipping an Intel wheel. Pin around it in `build-constraints.txt`, which every build installs under, with the reason beside the pin, and tag the next prerelease. Remove the pin once the reason is gone.
+
 ## Re-releasing the same version
 
 Prefer a patch release. If a just-published build has to be replaced (2.0.0 was, for the gc-overlay orphan fix), commit the fix to `main`, then **force-update** the tag. Never delete it: deleting a published release's tag can turn the release into a draft and make the workflow create a duplicate. Back up the body first.

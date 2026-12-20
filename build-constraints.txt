@@ -1,0 +1,9 @@
+# Constraints for the release builds (build-release.yml passes this to every
+# `pip install . pyinstaller`). Not a lock file: only pins that keep a build
+# building, each with the reason. Remove a pin once its reason is gone.
+#
+# caio 1.0.0 (2026-12-14) ships no macOS x86_64 or universal2 wheel, only
+# arm64. Under Rosetta pip builds it from source and the native module comes
+# out arm64, which PyInstaller refuses for the x86_64 app. 0.13.0 still ships
+# universal2; caio<1 resolves aiofile 3.13 (caio~=0.13) through aiopath.
+caio<1
