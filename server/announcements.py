@@ -25,6 +25,7 @@ Dismissals are stored in user settings under announcements.dismissed_ids.
 """
 
 import asyncio
+import os
 import re
 from datetime import datetime, timezone
 
@@ -42,9 +43,20 @@ ANNOUNCEMENTS_URL = (
     f"{ANNOUNCEMENTS_BRANCH}/announcements.json"
 )
 LATEST_RELEASE_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+# Points every release check (the toast here and the Settings updater) at
+# another `releases/latest`-shaped JSON. For testing the updater end to end
+# before a release exists: GitHub's `/releases/latest` skips drafts and
+# prereleases, so there is no way to stage an update on GitHub itself. Its
+# asset URLs may be plain http (a local `python -m http.server` is enough).
+UPDATE_FEED_ENV = "PRSH_UPDATE_FEED"
 REFRESH_INTERVAL_SEC = 6 * 60 * 60
 FETCH_TIMEOUT_SEC = 10
 INITIAL_DELAY_SEC = 5
+
+
+def latest_release_url() -> str:
+    """The release-check URL: `PRSH_UPDATE_FEED` when set, else GitHub's."""
+    return os.environ.get(UPDATE_FEED_ENV) or LATEST_RELEASE_URL
 
 
 def _parse_version(v: str | None) -> tuple:
@@ -204,7 +216,7 @@ class Announcements:
             if check_updates:
                 try:
                     r = await client.get(
-                        LATEST_RELEASE_URL,
+                        latest_release_url(),
                         follow_redirects=True,
                         headers={"Accept": "application/vnd.github+json"},
                     )

@@ -85,6 +85,32 @@ async def test_a_release_check_never_clobbers_a_download_in_flight(monkeypatch):
     assert Updater.state == "ready"
 
 
+async def test_check_asks_the_update_feed_when_one_is_set(monkeypatch):
+    feed = "http://127.0.0.1:8765/latest.json"
+    monkeypatch.setenv("PRSH_UPDATE_FEED", feed)
+    monkeypatch.setitem(Config.config, "version", "9.9.8")
+    asked = []
+
+    class _Client:
+        def __init__(self, timeout=None):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, **kw):
+            asked.append(url)
+            return SimpleNamespace(status_code=200, json=lambda: RELEASE)
+
+    monkeypatch.setattr(up, "httpx", SimpleNamespace(AsyncClient=_Client))
+    await Updater.check()
+    assert asked == [feed]
+    assert Updater.status()["latest"] == "v9.9.9"
+
+
 async def test_download_and_install_refuse_out_of_order():
     with pytest.raises(UpdateError):
         await Updater.download()     # nothing available

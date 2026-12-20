@@ -199,6 +199,19 @@ async def test_refresh_no_update_item_when_release_not_newer(
     assert Announcements.GetActive() == []
 
 
+async def test_update_feed_env_redirects_the_release_check(
+        fake_http, at_version, monkeypatch):
+    # why: GitHub's /releases/latest skips prereleases, so a local feed is the
+    # only way to stage an update for an end-to-end updater test.
+    at_version("1.0.0")
+    feed = "http://127.0.0.1:8765/latest.json"
+    monkeypatch.setenv("PRSH_UPDATE_FEED", feed)
+    fake_http.responses[feed] = _FakeResponse(200, {"tag_name": "v1.1.0", "html_url": "u"})
+    await Announcements.Refresh()
+    assert ann.LATEST_RELEASE_URL not in fake_http.calls
+    assert [it["id"] for it in Announcements.GetActive()] == ["update-v1.1.0"]
+
+
 async def test_refresh_skips_release_endpoint_when_updates_disabled(
         fake_http, at_version, set_setting):
     at_version("1.0.0")

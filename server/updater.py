@@ -53,8 +53,6 @@ from server import socketio
 from server.settings import Config
 
 
-GITHUB_REPO = "matt-gree/ProjectRioStreamHelper"
-LATEST_RELEASE_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 BUNDLE_ID = "com.projectrio.streamhelper"
 CHECK_TIMEOUT_SEC = 15
 # Seconds between the install response and the exit request, so the HTTP reply
@@ -260,10 +258,11 @@ class Updater:
             return cls.status()
         cls.state, cls.error = "checking", None
         await cls._emit()
+        from server.announcements import latest_release_url
         try:
             async with httpx.AsyncClient(timeout=CHECK_TIMEOUT_SEC) as client:
                 r = await client.get(
-                    LATEST_RELEASE_URL, follow_redirects=True,
+                    latest_release_url(), follow_redirects=True,
                     headers={"Accept": "application/vnd.github+json"},
                 )
             if r.status_code != 200:

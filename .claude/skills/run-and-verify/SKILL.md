@@ -42,6 +42,7 @@ instance instead. Four env vars (resolved in `server/paths.py`, HUD one in
 | `PRSH_USER_DATA_DIR` | Writable dir for state.json/settings.json/participants/branding (created on resolve) |
 | `PRSH_PORT` | Server port; wins over settings.json (port-conflict preflight checks the same port) |
 | `PRSH_NO_BROWSER` | Suppress the autostart browser tab |
+| `PRSH_UPDATE_FEED` | URL of a `releases/latest`-shaped JSON every release check reads instead of GitHub (`latest_release_url`, `server/announcements.py`). The only way to stage an in-app update before it ships — `/releases/latest` skips prereleases. Asset URLs may be plain http |
 | `PRSH_HUD_FILE` | **Authoritative** decoded.hud.json path — no existence check (the file may not exist until a replay writes it; its parent dir must exist at boot). Also anchors post-game stat-file resolution (`server/postgame/files.py`), so an isolated instance won't read the real Rio StatFiles dir either |
 
 ```bash
