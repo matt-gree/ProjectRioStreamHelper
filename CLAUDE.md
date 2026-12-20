@@ -286,6 +286,8 @@ PRSH does not ship MSB images (Nintendo IP). Users provide an asset pack under `
 
 ## Build Notes
 
+**Cutting a release is [RELEASING.md](RELEASING.md)**: `main` holds the latest release only, work collects on a branch named for the next version (`2.2.0`), prereleases are `vX.Y.Z-prerelease.N` tags on that branch, and a release fast-forwards `main` and tags `vX.Y.Z` there. The notes ship from `docs/releases/vX.Y.Z.md` in the tagged commit.
+
 `npm run dev` sets `PRSH_DEV=1`, which enables CORS for the Vite origin. `scripts/freeze-version.py` bakes the version from the git tag during `prebuild`; `pyinstaller PRSH.spec` then produces `dist/PRSH.app` / `dist/PRSH/PRSH.exe`, and `installer/PRSH.iss` produces `PRSH-Setup.exe` on Windows.
 
 **THE VERSION IS RESOLVED ONCE AND READ BY FOUR THINGS.** `resolve_version()` (loaded BY PATH — `freeze-version.py` has a hyphen and is not an importable module name; `server/version.py` and `PRSH.spec` both use `importlib.util.spec_from_file_location`) feeds the runtime `Config`, the Windows `VERSIONINFO` block, and the macOS `Info.plist`. The last two were **hardcoded** — the plist claimed `1.0.0` for the whole of 2.x, so Finder and Spotlight reported a version the app hadn't shipped in a year, and the `.exe` carried no version resource at all, leaving Properties → Details blank. A Windows VERSIONINFO takes four integers, so `_win_version_tuple` drops the prerelease tail; the readable string keeps the full version.

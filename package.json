@@ -1,6 +1,6 @@
 {
   "name": "projectriostreamhelper",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Tournament stream overlay manager for Mario Superstar Baseball via the Project Rio mod",
   "license": "MIT",
   "repository": {

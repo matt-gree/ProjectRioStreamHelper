@@ -284,6 +284,28 @@ jobs:
         with:
           path: artifacts
 
+      # Release notes are written before tagging, in docs/releases/vX.Y.Z.md
+      # (see RELEASING.md), so they are reviewed on the release branch and
+      # frozen in the tagged commit. A prerelease (vX.Y.Z-prerelease.N) uses
+      # its release's file. With no file the generated notes stand alone.
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: docs/releases
+      - name: Find release notes
+        id: notes
+        run: |
+          tag="${GITHUB_REF_NAME%%-*}"
+          file="src/docs/releases/${tag}.md"
+          if [ -f "$file" ]; then
+            echo "Using $file"
+            echo "path=$file" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No $file; publishing generated notes only"
+            echo "path=" >> "$GITHUB_OUTPUT"
+          fi
+
       # Any tag with a hyphenated suffix (v2.0.0-beta.1, v2.0.0-rc.1, ...) is
       # published as a GitHub pre-release. announcements.py only checks
       # /releases/latest, which GitHub excludes pre-releases from — so this
@@ -307,6 +329,7 @@ jobs:
         with:
           name: ${{ github.ref_name }}
           generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.path }}
           prerelease: ${{ steps.prerelease.outputs.flag }}
           files: |
             artifacts/PRSH-macOS-arm64/PRSH-macOS-arm64.zip
