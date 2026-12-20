@@ -231,8 +231,7 @@ class Announcements:
                         if tag and _release_key(tag) > _release_key(current_version):
                             items.append({
                                 "id": f"update-{tag}",
-                                "title": f"Update available: {tag}",
-                                "body": "A new version of PRSH is ready to download.",
+                                "title": f"PRSH {tag.lstrip('vV')} is available",
                                 "severity": "info",
                                 "link_url": url,
                                 "link_text": "What’s new",
