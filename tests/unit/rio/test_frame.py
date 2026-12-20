@@ -93,3 +93,17 @@ def test_client_version_defaults_without_stat_files(tmp_path, monkeypatch):
 ])
 def test_stat_file_names_match_decimal_and_hex_ids(token, game_id, matches):
     assert postgame_files._filename_matches(token, game_id) is matches
+
+
+def test_a_hud_that_names_its_client_outranks_the_stat_files(tmp_path, monkeypatch):
+    # The first game after upgrading to Rio 2.3.0: the newest stat file is still
+    # the old client's, but a 2.3.0 HUD says which client wrote it, and that wins.
+    folder = tmp_path / "StatFiles" / "MarioSuperstarBaseball"
+    folder.mkdir(parents=True)
+    write_stat_file(folder / "decoded.a_1.json", Version="2.2.0")
+    monkeypatch.setattr(postgame_files, "stat_dir", lambda: folder)
+    monkeypatch.setattr(hud_watcher, "_version_cache", {"key": None, "version": hud_watcher.DEFAULT_CLIENT_VERSION})
+    data = json.loads((PYRIO_FIXTURES / "hud.json").read_text())
+    assert hud_watcher.read_frame(data)[0].version == pyrio.Version(2, 2, 0)
+    data["Version"] = "2.3.0"
+    assert hud_watcher.read_frame(data)[0].version == pyrio.Version(2, 3, 0)

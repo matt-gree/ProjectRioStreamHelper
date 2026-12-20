@@ -11,9 +11,11 @@ from pyrio import HUDSnapshot, Version
 
 from server.rio.frame import frame_from_hud
 
-# The client a HUD file came from is read off the stat files it writes beside
-# it (see client_version). With none to read — a fresh install — assume the
-# release PRSH was last checked against.
+# A 2.3.0+ client names itself in its HUD file, and pyrio (1.1.1+) reads that
+# key and ignores the version passed in. An older client's HUD doesn't say, so
+# for those the client is read off the stat files it writes beside it (see
+# client_version). With none to read — a fresh install — assume the release
+# PRSH was last checked against.
 DEFAULT_CLIENT_VERSION = Version(2, 3, 0)
 
 _version_cache: dict = {"key": None, "version": DEFAULT_CLIENT_VERSION}
@@ -22,7 +24,9 @@ _version_cache: dict = {"key": None, "version": DEFAULT_CLIENT_VERSION}
 def client_version() -> Version:
     """The Project Rio client version writing the HUD file.
 
-    A HUD file doesn't say, and pyrio needs to know (the same label means
+    Only an older client's HUD needs this: from 2.3.0 the HUD carries a
+    "Version" key that pyrio reads in preference to the one passed here. Before
+    that a HUD file doesn't say, and pyrio needs to know (the same label means
     different things across versions; 2.3.0 even writes the game id in hex).
     The same client writes the stat files in the sibling StatFiles folder, and
     every stat file records its version, so the newest one that reads is the

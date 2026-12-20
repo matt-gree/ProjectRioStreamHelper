@@ -7,7 +7,7 @@ A web-based tournament stream overlay manager for **Mario Superstar Baseball (MS
 **Server:** `server/` — FastAPI + SocketIO on configurable port (default 5260).
 **Frontend:** `src/` — React SPA served by FastAPI in production, Vite dev server in development.
 **Builds:** PyInstaller (`PRSH.spec`) → standalone macOS `.app` / Windows `.exe`; Inno Setup (`installer/PRSH.iss`) → Windows installer.
-**Submodules:** `server/rio/pyrio` (pyrio 1.1, imported as `pyrio`: MSB data, stat/HUD files, the Rio web client, the hit sim), `gc-overlay/` (controller overlay), `rio-visualizer/` (the hit renderer's web assets and stadium payloads).
+**Submodules:** `server/rio/pyrio` (pyrio 1.1.1, from ProjectRio/pyrio-lib, imported as `pyrio`: MSB data, stat/HUD files, the Rio web client, the hit sim), `gc-overlay/` (controller overlay), `rio-visualizer/` (the hit renderer's web assets and stadium payloads).
 
 See [README.md](README.md) for end-user docs and [TESTING.md](TESTING.md) for the test-suite design.
 
